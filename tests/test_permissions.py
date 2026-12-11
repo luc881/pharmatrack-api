@@ -161,12 +161,13 @@ def test_create_permission_not_authorized():
 # =========================================================
 
 def test_update_permission(auth_headers, make_permission):
+    """El nombre es la llave de autorización: no se renombra (auditoría #1)."""
     perm = make_permission(PERM_A)
     response = permissions_put(str(perm.id), json={"name": PERM_B}, headers=auth_headers)
-    assert response.status_code == status.HTTP_200_OK
-    data = response.json()
-    assert data["name"] == PERM_B
-    assert data["id"] == perm.id
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    same = permissions_put(str(perm.id), json={"name": PERM_A}, headers=auth_headers)
+    assert same.status_code == status.HTTP_200_OK
+    assert same.json()["id"] == perm.id
 
 
 def test_update_permission_not_found(auth_headers):
@@ -176,11 +177,10 @@ def test_update_permission_not_found(auth_headers):
 
 
 def test_update_permission_duplicate(auth_headers, make_permission):
-    """Renombrar PERM_A a users.read debe fallar — users.read ya existe."""
+    """Renombrar PERM_A a users.read: ni siquiera se intenta (no se renombra)."""
     perm = make_permission(PERM_A)
     response = permissions_put(str(perm.id), json={"name": "users.read"}, headers=auth_headers)
-    assert response.status_code == status.HTTP_409_CONFLICT
-    assert response.json() == {"detail": "Permission name already exists"}
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
 
 
 def test_update_permission_invalid_pattern(auth_headers, make_permission):

@@ -55,7 +55,7 @@ from ...utils.logger import get_logger
 from ...utils.pagination import paginate, PaginationParams, PaginatedResponse
 from ...utils.permissions import CAN_READ_ORDERS, CAN_UPDATE_ORDERS
 from ...utils.rate_limit import limiter, customer_key, shop_client_ip, trusted_shop_ip
-from ...utils.security import create_customer_token, customer_dependency
+from ...utils.security import create_customer_token, customer_dependency, DELETED_EMAIL_DOMAIN
 from .animal_taxonomy import hidden_group_ids
 from .settings import get_site_settings, get_email_ticket_template
 
@@ -108,7 +108,6 @@ def _current_customer(db, token_data: dict, lock: bool = False) -> Customer:
     return customer
 
 
-DELETED_EMAIL_DOMAIN = "@eliminada.invalid"
 PERSONAL_FIELDS = ("name", "avatar", "phone", "address", "google_sub", "favorites", "cart",
                    *ADDRESS_PARTS)
 
@@ -611,8 +610,11 @@ def start_checkout(request: Request, order_id: int, db: db_dependency,
     # ponytail: sin lock de fila; queda una ventana de milisegundos entre este
     # check y el commit (dos checkouts casi simultáneos). La cubre la red de
     # seguridad del webhook (_apply_payment avisa si al acreditar ya se sobrepasó).
-    order.checkout_at = _now()
-    db.commit()
+    # Un solo apartado por pedido: reintentar el pago no lo renueva (si no, un
+    # cliente podía bloquear el stock para siempre pidiendo checkout cada 14 min).
+    if order.checkout_at is None:
+        order.checkout_at = _now()
+        db.commit()
 
     notification_url = f"{str(request.base_url).rstrip('/')}/api/v1/shop/payments/webhook"
     business = get_email_ticket_template(db)["business_name"]

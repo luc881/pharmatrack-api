@@ -69,3 +69,17 @@ FutureOrPresentDate = Annotated[
     AfterValidator(_check_future_or_present),
     Field(description="Fecha de vencimiento (hoy o futura)"),
 ]
+
+
+# Logo de proveedor o marca: vacío = sin logo; si no, URL http(s) (no un link
+# javascript: o data:) que quepa en la columna (255)
+def _validate_logo_url(v):
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    url = _validate_image_url(v)
+    if len(url) > 255:
+        raise ValueError("URL del logo demasiado larga (máx. 255)")
+    return url
+
+
+LogoURL = Annotated[Optional[str], BeforeValidator(_validate_logo_url)]

@@ -127,6 +127,27 @@ def read_user_details(user_id: int, db: db_dependency):
     return user
 
 
+def _perm_names(role) -> set[str]:
+    return {p.name for p in role.permissions} if role and role.deleted_at is None else set()
+
+
+def _caller_perms(db, token_data) -> set[str]:
+    caller = db.query(User).filter(User.id == token_data["id"]).first()
+    return _perm_names(caller.role) if caller else set()
+
+
+# Con users.create/update no se puede dar más de lo que uno tiene: sin esto,
+# quien administra usuarios se ponía el rol admin (o le cambiaba el correo a
+# un admin y se quedaba con su cuenta por «olvidé mi contraseña»).
+def _ensure_can_grant(db, role_id: int, caller_perms: set[str]) -> None:
+    role = db.query(Role).filter(Role.id == role_id).first()
+    if not role:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Role not found")
+    if not _perm_names(role) <= caller_perms:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="No puedes asignar un rol con permisos que tú no tienes.")
+
+
 # =========================================================
 # POST /
 # =========================================================
@@ -135,7 +156,7 @@ def read_user_details(user_id: int, db: db_dependency):
              status_code=status.HTTP_201_CREATED,
              dependencies=CAN_CREATE_USERS)
 @limiter.limit(LIMIT_WRITE)
-def create_user(request: Request, user: UserCreate, db: db_dependency):
+def create_user(request: Request, user: UserCreate, db: db_dependency, token_data: user_dependency):
     plain_password = user.password.get_secret_value()
     hashed = bcrypt_context.hash(plain_password)
 
@@ -152,8 +173,7 @@ def create_user(request: Request, user: UserCreate, db: db_dependency):
             raise HTTPException(status_code=404, detail="Branch not found")
 
     if user.role_id:
-        if not db.query(Role).filter(Role.id == user.role_id).first():
-            raise HTTPException(status_code=404, detail="Role not found")
+        _ensure_can_grant(db, user.role_id, _caller_perms(db, token_data))
 
     user_data = user.model_dump(mode="json")
     user_data["password"] = hashed
@@ -175,7 +195,7 @@ def create_user(request: Request, user: UserCreate, db: db_dependency):
             summary="Update a user",
             status_code=status.HTTP_200_OK,
             dependencies=CAN_UPDATE_USERS)
-def update_user(user_id: int, user: UserUpdate, db: db_dependency):
+def update_user(user_id: int, user: UserUpdate, db: db_dependency, token_data: user_dependency):
     existing_user = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
     if not existing_user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
@@ -184,9 +204,12 @@ def update_user(user_id: int, user: UserUpdate, db: db_dependency):
         if not db.query(Branch).filter(Branch.id == user.branch_id).first():
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Branch not found")
 
+    caller_perms = _caller_perms(db, token_data)
+    if not _perm_names(existing_user.role) <= caller_perms:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="No puedes editar a un usuario con más permisos que tú.")
     if user.role_id is not None:
-        if not db.query(Role).filter(Role.id == user.role_id).first():
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Role not found")
+        _ensure_can_grant(db, user.role_id, caller_perms)
 
     user_data = user.model_dump(exclude_unset=True)
 
@@ -238,6 +261,9 @@ def change_password(request: Request, user_id: int, data: ChangePasswordRequest,
         )
 
     user.password = bcrypt_context.hash(new_pass)
+    # Cierra las sesiones abiertas con la contraseña vieja (como el reset)
+    user.remember_token = None
+    user.refresh_token_expires_at = None
     db.commit()
     db.refresh(user)
 

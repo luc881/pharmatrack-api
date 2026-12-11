@@ -147,7 +147,7 @@ def send_ticket_email(to_email: str, sale_id: int, date_str: str, items: list[di
     """Ticket de venta por correo. items: [{title, quantity, unit_price, discount, subtotal}]."""
     rows = "".join(
         f"""<tr>
-          <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">{i['title']}</td>
+          <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">{html.escape(str(i['title']))}</td>
           <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;text-align:right;">{i['quantity']:g} x ${i['unit_price']:.2f}{f" (desc ${i['discount']:.2f})" if i['discount'] else ""}</td>
           <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;text-align:right;">${i['subtotal']:.2f}</td>
         </tr>"""
@@ -164,8 +164,8 @@ def send_ticket_email(to_email: str, sale_id: int, date_str: str, items: list[di
         if change > 0.009 else ""
     )
 
-    tpl = template or {}
-    business = tpl.get("business_name") or ""
+    tpl = _safe_tpl(template)
+    business = (template or {}).get("business_name") or ""  # asunto: texto, no HTML
     intro = tpl.get("intro_message") or ""
     intro_html = (
         f'<p style="margin:0 0 16px;">{intro}</p>' if intro.strip() else ""
@@ -193,6 +193,12 @@ def send_ticket_email(to_email: str, sale_id: int, date_str: str, items: list[di
 # Marca por defecto (verde del logo). El panel puede sobreescribirla.
 BRAND_ACCENT = "#A8455C"  # tuna de la marca (acento puntual)
 BRAND_DARK = "#33402F"
+
+
+def _safe_tpl(template: dict | None) -> dict:
+    """La plantilla la escribe el personal y va dentro del HTML de los correos
+    a clientes: se escapa entera para que nadie meta etiquetas ni links."""
+    return {k: html.escape(v) if isinstance(v, str) else v for k, v in (template or {}).items()}
 
 
 def _shell(tpl: dict, subtitle: str, content: str) -> str:
@@ -298,7 +304,7 @@ def send_order_emails(order, customer, notify_email: str = "", template: dict | 
 
     resend.api_key = settings.resend_api_key
 
-    tpl = template or {}
+    tpl = _safe_tpl(template)
 
     def _send(to_email: str, subject: str, intro: str) -> None:
         resend.Emails.send({
@@ -316,7 +322,7 @@ def send_order_emails(order, customer, notify_email: str = "", template: dict | 
         else "Recibimos tu pedido. Te confirmamos disponibilidad, envío y total en breve."
     )
     try:
-        _send(customer.email, f"Pedido {order.code} recibido — {tpl.get('business_name') or ''}".rstrip(" —"), intro)
+        _send(customer.email, f"Pedido {order.code} recibido — {(template or {}).get('business_name') or ''}".rstrip(" —"), intro)
     except Exception as exc:  # noqa: BLE001
         logger.error("Order %s: customer email failed: %s", order.id, exc)
 
@@ -339,7 +345,7 @@ def send_order_paid_email(order, customer, notify_email: str = "",
     # pagó sin tener que buscar el correo anterior
     body = _items_table(order, "Total pagado")
 
-    tpl = template or {}
+    tpl = _safe_tpl(template)
     contact = _contact_html(order, customer)
 
     def _send(to_email: str, subject: str, intro: str) -> None:

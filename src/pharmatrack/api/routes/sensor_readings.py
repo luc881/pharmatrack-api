@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+import hmac
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from typing import Annotated
 from sqlalchemy.orm import Session
 from starlette import status
@@ -15,6 +17,7 @@ from ...utils.permissions import CAN_READ_SENSOR_READINGS
 from pharmatrack.utils.pagination import paginate
 from ...utils.rate_limit import limiter, LIMIT_READ
 from ...utils.logger import get_logger
+from ...config import settings
 
 logger = get_logger(__name__)
 
@@ -37,7 +40,15 @@ router = APIRouter(
     status_code=status.HTTP_201_CREATED,
 )
 @limiter.limit(LIMIT_SENSOR)
-def create_reading(request: Request, data: SensorReadingCreate, db: db_dependency):
+def create_reading(request: Request, data: SensorReadingCreate, db: db_dependency,
+                   x_device_key: Annotated[str | None, Header()] = None):
+    # Sin clave cualquiera podía mandar lecturas falsas. Sin SENSOR_DEVICE_KEY
+    # configurada el registro queda apagado.
+    if not settings.sensor_device_key:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Registro de lecturas apagado.")
+    if not x_device_key or not hmac.compare_digest(x_device_key, settings.sensor_device_key):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Clave del equipo inválida.")
     reading = SensorReading(
         temperature=data.temperature,
         humidity=data.humidity,

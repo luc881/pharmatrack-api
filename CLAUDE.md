@@ -54,6 +54,10 @@ All endpoints are mounted under `/api/v1`. The `get_db` dependency (in `db/sessi
 - The JWT payload includes `sub` (email), `id`, `role`, and `permissions`.
 - `utils/security.py` exposes `require_permission(name)`, a dependency factory. Per-resource permission lists are pre-built in `utils/permissions.py` (e.g. `CAN_READ_SALES`) and applied via `dependencies=` on router decorators.
 - Permission checks hit the DB each request to verify the user still has the role and that the role has the required permission string (e.g. `"sales.read"`).
+- A permission's `name` is the authorization key, so `PUT /permissions/{id}` refuses to rename it (400).
+- With `users.create`/`users.update` you can only assign a role whose permissions are a subset of yours, and you can't edit a user whose role has more (403).
+- Login also locks an account for 15 min after 10 failures (in-memory per worker, `_failed_logins` in `auth.py`); `forgot-password` sends at most 3 live links per account.
+- Customer (shop) tokens are checked against the DB in `decode_customer_token`: a deleted account's token gets 401 everywhere.
 
 ### Pagination
 
@@ -70,7 +74,7 @@ Sales follow a state machine: `draft → completed` (or `cancelled`, `refunded`,
    - `recalc_sale_totals` (`utils/sales_calculations.py`) — recomputes subtotal, tax, discount, total on the `Sale`
 4. Refunds set status to `refunded` or `partially_refunded` automatically via the refund system; these values cannot be set manually via `PUT /sales`.
 
-The POS does not use steps 1–3 for new sales: `POST /sales/checkout` takes branch, items and payments and does all of it in one transaction (all or nothing; the seller comes from the token). An optional `idempotency_key` (unique column on `sales`) makes a retried request return the sale already made. The step-by-step endpoints remain for editing drafts.
+The POS does not use steps 1–3 for new sales: `POST /sales/checkout` takes branch, items and payments and does all of it in one transaction (all or nothing; the seller comes from the token). An optional `idempotency_key` (unique column on `sales`) makes a retried request return the sale already made. The step-by-step endpoints remain for editing drafts. Payments (`/salepayments`) and batch usages (`/sale-batch-usages`) can only be created, changed or deleted while the sale is `draft`; a batch usage must be of the line's product and the line's usages can't add up to more than its quantity (cancel and refund return stock from them). A refund's `is_reintegrable` and `sale_detail_id` can't change after creation: delete and redo it.
 
 ### Stock history
 
@@ -100,7 +104,7 @@ Taxonomy: `animal_groups (recursive parent_id tree, e.g. Arácnidos → Tarántu
 
 ### Seeds (run at startup)
 
-`main.py` lifespan calls `seeds/init_db.py` on every startup. Seeders are idempotent (they skip records that already exist). They populate permissions, roles, a superuser, branches, and a full product catalog.
+`main.py` lifespan calls `seeds/init_db.py` on every startup. Seeders are idempotent (they skip records that already exist). They populate permissions, roles, a superuser, branches, and a full product catalog. The superuser is created only when no active user has the `admin` role; a generated password (no `SUPERUSER_PASSWORD`) is printed once to the log.
 
 ### Rate limiting
 
@@ -109,6 +113,9 @@ SlowAPI (`utils/rate_limit.py`) decorates endpoints with `@limiter.limit(LIMIT_*
 ### Settings
 
 `config.py` uses `pydantic-settings`. All settings come from `.env`. `settings.is_production` gates docs exposure, CORS wildcard, and dev scripts.
+
+- `SENSOR_DEVICE_KEY`: the ESP32 sends it in `X-Device-Key` to `POST /sensor-readings`. Empty = that endpoint answers 503.
+- The business data / email template (`PUT /settings/email-ticket`) needs `settings.update`; every template value is HTML-escaped in `utils/email.py` (`_safe_tpl`).
 
 ## Test setup
 

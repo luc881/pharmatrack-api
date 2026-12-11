@@ -7,6 +7,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from datetime import timedelta, datetime, timezone
 from starlette import status
 import secrets
+import time
 from ...utils.security import (
     authenticate_user,
     create_jwt_token,
@@ -29,6 +30,8 @@ logger = get_logger(__name__)
 auth_dependency = Annotated[OAuth2PasswordRequestForm, Depends()]
 
 PASSWORD_RESET_EXPIRE_MINUTES = 15
+# Más de 3 links vivos a la vez para una cuenta = alguien insistiendo
+MAX_ACTIVE_RESET_TOKENS = 3
 
 
 class RefreshTokenRequest(BaseModel):
@@ -62,14 +65,43 @@ router = APIRouter(
 )
 
 
+# Freno por cuenta además del de IP: desde muchas IPs se podía probar sin
+# límite contra un mismo correo.
+# ponytail: memoria por proceso (con --workers 2 rinde el doble), igual que el
+# limiter; Redis o una tabla si hiciera falta exacto.
+MAX_FAILED_LOGINS = 10
+FAILED_LOGIN_WINDOW = 15 * 60
+_failed_logins: dict[str, list[float]] = {}
+
+
+def _recent_failures(email: str) -> list[float]:
+    now = time.monotonic()
+    recent = [t for t in _failed_logins.get(email, []) if now - t < FAILED_LOGIN_WINDOW]
+    _failed_logins[email] = recent
+    return recent
+
+
+def _record_failed_login(email: str) -> None:
+    if len(_failed_logins) > 10_000:  # tope de memoria ante correos inventados
+        _failed_logins.clear()
+    _failed_logins.setdefault(email, []).append(time.monotonic())
+
+
 # =========================================================
 # POST /token
 # =========================================================
 @router.post("/token")
 @limiter.limit(LIMIT_AUTH)
 def login_user(request: Request, form_data: auth_dependency, db: db_dependency):
+    email = form_data.username.strip().lower()
+    if len(_recent_failures(email)) >= MAX_FAILED_LOGINS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Demasiados intentos fallidos con esta cuenta. Espera 15 minutos.",
+        )
     user = authenticate_user(db, form_data.username, form_data.password)
     if not user:
+        _record_failed_login(email)
         logger.warning("Failed login attempt for email=%s", form_data.username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -157,6 +189,16 @@ def forgot_password(request: Request, payload: ForgotPasswordRequest, db: db_dep
 
     # Siempre devolver la misma respuesta — no revelar si el email existe
     if not user:
+        return _FORGOT_RESPONSE
+
+    # Tope por cuenta: desde muchas IPs se le podían mandar correos sin fin
+    active = db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.used.is_(False),
+        PasswordResetToken.expires_at > datetime.now(timezone.utc),
+    ).count()
+    if active >= MAX_ACTIVE_RESET_TOKENS:
+        logger.warning("Password reset throttled for user id=%s", user.id)
         return _FORGOT_RESPONSE
 
     token = secrets.token_urlsafe(64)

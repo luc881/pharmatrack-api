@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # y se imprime una vez en el log del arranque.
     superuser_email: str = "admin@pharmatrack.com"
     superuser_password: str = ""
+    # Clave que manda el ESP32 en X-Device-Key al registrar lecturas.
+    # Vacía = POST /sensor-readings apagado (503).
+    sensor_device_key: str = ""
 
     # =========================================================
     # 🖼️ Caché local de imágenes (modo offline / convención)

@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field, ConfigDict, field_validator, model_valida
 from pharmatrack.utils.slugify import slugify
 from pharmatrack.utils.normalize import norm_title
 from ..products.schemas import ProductSimpleResponse, PaginatedResponse, PaginationParams
+from pharmatrack.types.common import LogoURL
+
 
 
 # =========================================================
@@ -12,7 +14,7 @@ from ..products.schemas import ProductSimpleResponse, PaginatedResponse, Paginat
 # =========================================================
 class ProductBrandBase(BaseModel):
     name: str = Field(..., max_length=200)
-    logo: Optional[str] = Field(None, max_length=255)
+    logo: LogoURL = None
 
     @field_validator("name")
     @classmethod
@@ -47,7 +49,7 @@ class ProductBrandCreate(ProductBrandBase):
 # =========================================================
 class ProductBrandUpdate(BaseModel):
     name: Optional[str] = Field(None, max_length=200)
-    logo: Optional[str] = Field(None, max_length=255)
+    logo: LogoURL = None
     slug: Optional[str] = Field(None, exclude=True)
 
     @field_validator("name", mode="before")
@@ -76,6 +78,8 @@ class ProductBrandUpdate(BaseModel):
 # 🔵 Response simple
 # =========================================================
 class ProductBrandResponse(ProductBrandBase):
+    # Al leer, lo guardado tal cual (la validación es al escribir)
+    logo: Optional[str] = None
     id: int
     slug: str
     created_at: Optional[datetime]

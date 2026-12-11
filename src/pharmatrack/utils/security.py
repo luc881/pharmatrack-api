@@ -114,8 +114,14 @@ def create_customer_token(customer_id: int, email: str) -> str:
     return jwt.encode(encode, settings.secret_key, algorithm=settings.algorithm)
 
 
-async def decode_customer_token(
+# Una cuenta eliminada conserva la fila (sus pedidos la referencian) con este
+# dominio en el correo; su token, si quedó vivo, ya no entra a nada
+DELETED_EMAIL_DOMAIN = "@eliminada.invalid"
+
+
+def decode_customer_token(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(customer_scheme)],
+    db: db_dependency,
 ):
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -131,6 +137,10 @@ async def decode_customer_token(
         raise credentials_exception
     # Al revés que arriba: aquí solo entran tokens de cliente, nunca de staff
     if payload.get("scope") != CUSTOMER_SCOPE or payload.get("id") is None:
+        raise credentials_exception
+    from ..models.customers.orm import Customer
+    customer = db.get(Customer, payload["id"])
+    if customer is None or customer.email.endswith(DELETED_EMAIL_DOMAIN):
         raise credentials_exception
     return {"id": payload["id"], "email": payload.get("sub")}
 

@@ -28,11 +28,17 @@ def seed_superuser(db: Session):
     if not admin_role:
         raise ValueError("❌ No se encontró el rol 'admin'. Ejecuta primero seed_roles.py")
 
-    # Verificar si ya existe un superuser
-    existing_user = db.query(User).filter_by(email=SUPERUSER_EMAIL).first()
-
-    if existing_user:
-        print(f"ℹ️ El usuario superadmin ya existe: {SUPERUSER_EMAIL}")
+    # Solo en una BD sin admin. Buscar por correo no basta: si el admin le
+    # cambiaba el correo a esta cuenta, cada arranque creaba otra con la
+    # contraseña inicial.
+    existing_admin = db.query(User).filter(
+        User.role_id == admin_role.id, User.deleted_at.is_(None)
+    ).first()
+    if existing_admin:
+        print("ℹ️ Ya hay un administrador: no se crea el inicial")
+        return
+    if db.query(User).filter_by(email=SUPERUSER_EMAIL).first():
+        print(f"ℹ️ Ya existe un usuario con {SUPERUSER_EMAIL}")
         return
 
     # El repo es público: nunca una contraseña fija en el código
@@ -58,7 +64,10 @@ def seed_superuser(db: Session):
     db.commit()
 
     print(f"✅ Superusuario creado correctamente: {SUPERUSER_EMAIL}")
-    print(f"   Contraseña: {SUPERUSER_PASSWORD}")
+    # La de SUPERUSER_PASSWORD ya la conoce quien la puso: no va al log.
+    # La generada sí, una vez: es la única forma de saberla.
+    if not settings.superuser_password:
+        print(f"   Contraseña generada (cámbiala al entrar): {SUPERUSER_PASSWORD}")
 
 
 if __name__ == "__main__":

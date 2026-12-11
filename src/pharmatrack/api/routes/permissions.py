@@ -99,10 +99,11 @@ def update_permission(permission_id: int, db: db_dependency, permission_request:
     if not permission:
         raise HTTPException(status_code=404, detail="Permission not found")
 
-    if permission_request.name:
-        existing_permission = db.query(Permission).filter(Permission.name.ilike(permission_request.name)).first()
-        if existing_permission and existing_permission.id != permission_id:
-            raise HTTPException(status_code=409, detail="Permission name already exists")
+    # El nombre es la llave con que require_permission autoriza: renombrar
+    # uno que ya tienes a «roles.update» te daba ese permiso. Solo cambia la
+    # descripción.
+    if permission_request.name is not None and permission_request.name != permission.name:
+        raise HTTPException(status_code=400, detail="El nombre de un permiso no se puede cambiar.")
 
     for key, value in permission_request.model_dump(exclude_unset=True).items():
         setattr(permission, key, value)

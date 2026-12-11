@@ -77,6 +77,13 @@ def read_by_id(usage_id: int, db: db_dependency):
     return usage
 
 
+def _ensure_draft(detail) -> None:
+    from pharmatrack.types.sales import SaleStatusEnum
+    if detail is None or detail.sale is None or detail.sale.status != SaleStatusEnum.DRAFT:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Solo se cambian los lotes de una venta en borrador.")
+
+
 # =========================================================
 # POST /
 # =========================================================
@@ -90,16 +97,28 @@ def read_by_id(usage_id: int, db: db_dependency):
 )
 @limiter.limit(LIMIT_WRITE)
 def create(request: Request, payload: SaleBatchUsageCreate, db: db_dependency):
-    if not db.get(SaleDetail, payload.sale_detail_id):
+    detail = db.get(SaleDetail, payload.sale_detail_id)
+    if not detail:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Sale detail {payload.sale_detail_id} not found",
         )
-    if not db.get(ProductBatch, payload.batch_id):
+    batch = db.get(ProductBatch, payload.batch_id)
+    if not batch:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Product batch {payload.batch_id} not found",
         )
+    # Cancelar y devolver regresan stock según estos usos: un uso suelto en una
+    # venta cobrada, o de otro producto, inflaba el lote que quisieras
+    _ensure_draft(detail)
+    if batch.product_id != detail.product_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="El lote no es del producto de esa línea.")
+    used = sum(float(u.quantity_used) for u in detail.batch_usages)
+    if used + float(payload.quantity_used) > float(detail.quantity):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Los lotes asignados pasan la cantidad de la línea.")
     usage = SaleBatchUsage(**payload.model_dump())
     db.add(usage)
     db.commit()
@@ -124,5 +143,6 @@ def delete(request: Request, usage_id: int, db: db_dependency):
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Sale batch usage not found",
         )
+    _ensure_draft(db.get(SaleDetail, usage.sale_detail_id))
     db.delete(usage)
     db.commit()

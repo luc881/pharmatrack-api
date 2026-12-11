@@ -300,6 +300,13 @@ def update(id: int, refund_product: RefundProductUpdate, db: db_dependency):
     # -----------------------
     update_data = refund_product.model_dump(exclude_unset=True)
 
+    # El stock que ya se regresó cuelga de estos dos campos: cambiarlos dejaba
+    # ese stock sin revertir al borrar. Para cambiarlos: borrar y registrar otra.
+    for field in ("is_reintegrable", "sale_detail_id"):
+        if field in update_data and update_data[field] != getattr(existing_refund, field):
+            raise HTTPException(status_code=400,
+                                detail="Para cambiar la línea o si regresa al inventario, borra la devolución y regístrala de nuevo.")
+
     if 'quantity' in update_data and sale_detail:
         # Validar que la nueva cantidad no supere lo disponible
         validate_max_refund_quantity(db, sale_detail.id, id, float(refund_product.quantity))
@@ -404,18 +411,13 @@ def delete(id: int, db: db_dependency):
     sale_detail_id = existing_refund.sale_detail_id
 
     # Si el refund es reintegrable, debemos revertir el stock
-    if existing_refund.is_reintegrable and existing_refund.reintegrated_batches:
-        sale_detail = db.query(SaleDetail).options(joinedload(SaleDetail.batch_usages)).filter(
-            SaleDetail.id == existing_refund.sale_detail_id
-        ).first()
-
-        if sale_detail:
-            # Revertir el stock de los lotes
-            for batch_id_str, qty in existing_refund.reintegrated_batches.items():
-                batch_id = int(batch_id_str)
-                batch = db.query(ProductBatch).filter(ProductBatch.id == batch_id).with_for_update().first()
-                if batch:
-                    batch.quantity -= qty
+    # Se revierte lo que se regresó de verdad (reintegrated_batches), no lo que
+    # diga hoy el flag
+    if existing_refund.reintegrated_batches:
+        for batch_id_str, qty in existing_refund.reintegrated_batches.items():
+            batch = db.query(ProductBatch).filter(ProductBatch.id == int(batch_id_str)).with_for_update().first()
+            if batch:
+                batch.quantity -= qty
 
     # Borrado físico
     db.delete(existing_refund)

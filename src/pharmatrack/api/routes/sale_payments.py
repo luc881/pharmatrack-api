@@ -8,6 +8,19 @@ from ...models.sale_payments.schemas import SalePaymentCreate, SalePaymentRespon
 from ...models.sale_payments.orm import SalePayment
 from ...utils.permissions import CAN_READ_SALE_PAYMENTS, CAN_CREATE_SALE_PAYMENTS, CAN_UPDATE_SALE_PAYMENTS, CAN_DELETE_SALE_PAYMENTS
 from ...models.sales.orm import Sale
+from pharmatrack.types.sales import SaleStatusEnum
+
+
+def _draft_sale(db, sale_id: int) -> Sale:
+    # Un pago de una venta ya cobrada no se toca: cambiar efectivo por tarjeta
+    # (o borrarlo) descuadraba el corte de caja. Igual que sale_details.
+    sale = db.query(Sale).filter(Sale.id == sale_id).first()
+    if not sale:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Associated sale not found")
+    if sale.status != SaleStatusEnum.DRAFT:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Solo se cambian los pagos de una venta en borrador.")
+    return sale
 
 
 
@@ -39,10 +52,7 @@ def read_all(db: db_dependency, sale_id: Optional[int] = None):
     dependencies=CAN_CREATE_SALE_PAYMENTS
 )
 def create(sale_payment: SalePaymentCreate, db: db_dependency):
-    # Check if the associated sale exists
-    sale = db.query(Sale).filter(Sale.id == sale_payment.sale_id).first()
-    if not sale:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Associated sale not found")
+    _draft_sale(db, sale_payment.sale_id)
 
     new_sale_payment = SalePayment(**sale_payment.model_dump())
     db.add(new_sale_payment)
@@ -63,11 +73,10 @@ def update(sale_payment_id: int, sale_payment: SalePaymentUpdate, db: db_depende
     if not existing_sale_payment:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sale payment not found")
 
-    # check if the associated sale exists if sale_id is being updated
-    if sale_payment.model_dump().get("sale_id") is not None:
-        sale = db.query(Sale).filter(Sale.id == sale_payment.model_dump().get("sale_id")).first()
-        if not sale:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Associated sale not found")
+    if sale_payment.sale_id is not None and sale_payment.sale_id != existing_sale_payment.sale_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Un pago no se mueve a otra venta.")
+    _draft_sale(db, existing_sale_payment.sale_id)
 
     for key, value in sale_payment.model_dump(exclude_unset=True).items():
         setattr(existing_sale_payment, key, value)
@@ -87,6 +96,7 @@ def delete(sale_payment_id: int, db: db_dependency):
     existing_sale_payment = db.query(SalePayment).filter(SalePayment.id == sale_payment_id).first()
     if not existing_sale_payment:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sale payment not found")
+    _draft_sale(db, existing_sale_payment.sale_id)
 
     existing_sale_payment.deleted_at = datetime.now(timezone.utc)
     db.commit()

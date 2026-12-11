@@ -6,9 +6,11 @@ from ..products.schemas import PaginatedResponse, PaginationParams
 
 
 class SensorReadingCreate(BaseModel):
-    temperature: float = Field(..., description="Temperatura en °C")
-    humidity: float = Field(..., description="Humedad relativa en %")
-    device_id: Optional[str] = Field(None, max_length=100, description="Identificador del ESP32")
+    # Rango del sensor (DHT22/SHT): fuera de eso no es una lectura real
+    temperature: float = Field(..., ge=-40, le=85, allow_inf_nan=False, description="Temperatura en °C")
+    humidity: float = Field(..., ge=0, le=100, allow_inf_nan=False, description="Humedad relativa en %")
+    device_id: Optional[str] = Field(None, max_length=100, pattern=r"^[A-Za-z0-9_.-]+$",
+                                     description="Identificador del ESP32")
 
     model_config = ConfigDict(
         extra="forbid",

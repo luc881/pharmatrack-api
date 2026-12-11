@@ -112,8 +112,8 @@ def test_update_sale_payment_not_found(auth_headers):
 def test_update_sale_payment_invalid_sale(auth_headers, test_sale_payment):
     payload = {"sale_id": 9999, "amount": 150.00}
     response = sp_put(f"/{test_sale_payment.id}", json=payload, headers=auth_headers)
-    assert response.status_code == status.HTTP_404_NOT_FOUND
-    assert response.json()["detail"] == "Associated sale not found"
+    # un pago no se mueve a otra venta (auditoría #4)
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
 
 
 def test_update_sale_payment_no_auth(test_sale_payment):

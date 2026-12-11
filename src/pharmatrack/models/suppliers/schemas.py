@@ -4,6 +4,8 @@ from pydantic import BaseModel, Field, EmailStr, ConfigDict, field_validator
 from pharmatrack.models.products.schemas import PaginatedResponse, PaginationParams
 from pharmatrack.types.suppliers import SupplierNameStr, SupplierRFCStr, SupplierPhoneStr
 from pharmatrack.utils.normalize import norm_title
+from pharmatrack.types.common import LogoURL
+
 
 __all__ = ["PaginatedResponse", "PaginationParams"]
 
@@ -13,7 +15,7 @@ __all__ = ["PaginatedResponse", "PaginationParams"]
 # =========================================================
 class SupplierBase(BaseModel):
     name: SupplierNameStr = Field(..., description="Nombre o razón social del proveedor")
-    logo: Optional[str] = Field(None, max_length=255, description="URL del logo o imagen")
+    logo: LogoURL = None
     email: Optional[EmailStr] = Field(None, description="Correo electrónico")
     phone: SupplierPhoneStr = Field(None, description="Teléfono de contacto")
     address: Optional[str] = Field(None, max_length=250, description="Dirección")
@@ -55,7 +57,7 @@ class SupplierCreate(SupplierBase):
 # =========================================================
 class SupplierUpdate(BaseModel):
     name: Optional[SupplierNameStr] = None
-    logo: Optional[str] = Field(None, max_length=255)
+    logo: LogoURL = None
     email: Optional[EmailStr] = None
     phone: SupplierPhoneStr = None
     address: Optional[str] = Field(None, max_length=250)
@@ -87,6 +89,8 @@ class SupplierUpdate(BaseModel):
 # 🔵 Response
 # =========================================================
 class SupplierResponse(SupplierBase):
+    # Al leer, lo guardado tal cual (la validación es al escribir)
+    logo: Optional[str] = None
     id: int
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None

@@ -70,16 +70,18 @@ class EmailTicketTemplate(BaseModel):
     instagram: str = Field(_D["instagram"], max_length=60)
     phone: str = Field(_D["phone"], max_length=40)
     contact_email: str = Field(_D["contact_email"], max_length=120)
-    ticket_logo_url: str = Field(_D["ticket_logo_url"], max_length=500)
-    ticket_qr_url: str = Field(_D["ticket_qr_url"], max_length=500)
+    # Logo del ticket impreso: URL o ruta del dashboard (/brand/...)
+    ticket_logo_url: str = Field(_D["ticket_logo_url"], max_length=500, pattern=r"^(https?://|/[^/]|$)")
+    ticket_qr_url: str = Field(_D["ticket_qr_url"], max_length=500, pattern=r"^(https?://|$)")
     folio_prefix: str = Field(_D["folio_prefix"], pattern=r"^[A-Za-z0-9]{0,6}$")
-    intro_message: str = ""
-    footer_message: str = EMAIL_TICKET_DEFAULTS["footer_message"]
-    logo_url: str = EMAIL_TICKET_DEFAULTS["logo_url"]
-    accent_color: str = EMAIL_TICKET_DEFAULTS["accent_color"]
-    order_intro_pickup: str = EMAIL_TICKET_DEFAULTS["order_intro_pickup"]
-    order_intro_shipping: str = EMAIL_TICKET_DEFAULTS["order_intro_shipping"]
-    paid_intro: str = EMAIL_TICKET_DEFAULTS["paid_intro"]
+    intro_message: str = Field("", max_length=1000)
+    footer_message: str = Field(_D["footer_message"], max_length=300)
+    # El logo de los correos lo carga el cliente de correo: URL pública
+    logo_url: str = Field(_D["logo_url"], max_length=500, pattern=r"^(https?://|$)")
+    accent_color: str = Field(_D["accent_color"], pattern=r"^#[0-9A-Fa-f]{6}$")
+    order_intro_pickup: str = Field(_D["order_intro_pickup"], max_length=1000)
+    order_intro_shipping: str = Field(_D["order_intro_shipping"], max_length=1000)
+    paid_intro: str = Field(_D["paid_intro"], max_length=1000)
 
 
 # Cualquier usuario con sesion: el ticket, los PDF y la bitacora imprimen
@@ -90,7 +92,9 @@ def read_email_ticket(db: db_dependency, _user: user_dependency):
     return {**get_email_ticket_template(db), "saved": saved}
 
 
-@router.put("/email-ticket", dependencies=CAN_UPDATE_SALES,
+# Va a los correos de todos los clientes: lo cambia quien administra el
+# negocio (settings.update), igual que /site y /link-pages, no cualquier cajero
+@router.put("/email-ticket", dependencies=CAN_UPDATE_SETTINGS,
             summary="Guardar plantilla del correo de ticket")
 def update_email_ticket(body: EmailTicketTemplate, db: db_dependency):
     if not body.business_name.strip():
