@@ -22,6 +22,9 @@ from pharmatrack.utils.pagination import paginate, PaginationParams, PaginatedRe
 
 router = APIRouter(prefix="/public/animals", tags=["Public"])
 
+# Murió o se archivó: no se anuncia ni como «vendido»
+HIDDEN_STATUSES = (AnimalStatusEnum.DECEASED.value, AnimalStatusEnum.ARCHIVED.value)
+
 
 # Declarado antes de /{animal_id} para que "groups" no intente parsearse como int
 @router.get("/groups", response_model=list[AnimalGroupResponse],
@@ -56,7 +59,7 @@ def public_list_animals(
         animal_status=None if include_unavailable else AnimalStatusEnum.AVAILABLE,
         exclude_group_ids=hidden_group_ids(db),
         exclude_hidden_taxa=True,
-    ).filter(Animal.status != AnimalStatusEnum.DECEASED.value, Animal.purpose == "sale",
+    ).filter(Animal.status.notin_(HIDDEN_STATUSES), Animal.purpose == "sale",
              not_emptied())
     return paginate(query, pagination)
 
@@ -67,7 +70,7 @@ def public_get_animal(animal_id: int, db: db_dependency):
     # vaciado al mover (activo en 0): mismo 404 que si no existiera
     animal = _query_with_relations(db).filter(Animal.id == animal_id, not_emptied()).first()
     # pie de cría y crianza no se anuncian: mismo 404 que un fallecido
-    if not animal or animal.status == AnimalStatusEnum.DECEASED.value or animal.purpose != "sale":
+    if not animal or animal.status in HIDDEN_STATUSES or animal.purpose != "sale":
         raise HTTPException(status_code=404, detail="Animal not found.")
     # Un grupo oculto también oculta el detalle (el listado ya lo excluye,
     # pero un link directo no debe seguir mostrando el animal)

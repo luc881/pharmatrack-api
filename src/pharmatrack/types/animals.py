@@ -14,6 +14,9 @@ class AnimalStatusEnum(str, Enum):
     SOLD = "sold"
     # Murió: lo pone una baja en la bitácora (y lo quita borrar esa baja)
     DECEASED = "deceased"
+    # Ya no está (se escapó, se regaló, error de captura) pero tiene ventas: lo
+    # pone «Eliminar» en vez de borrarlo, para no romper esas ventas
+    ARCHIVED = "archived"
 
 
 class AnimalPurposeEnum(str, Enum):

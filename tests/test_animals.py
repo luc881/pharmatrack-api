@@ -319,6 +319,32 @@ def test_delete_available_animal_removes_twin_product(auth_headers, db_session):
     assert db_session.get(Product, animal["product_id"]) is None
 
 
+def test_delete_animal_with_sales_archives_it(auth_headers, db_session,
+                                              test_user_with_role_permissions_branch_auth, test_branch):
+    _, _, _, sp, _ = _make_taxonomy(auth_headers)
+    animal = _create_animal(auth_headers, sp["id"])
+    _draft_sale_for_animal(db_session, test_user_with_role_permissions_branch_auth, test_branch, animal)
+
+    # Tiene ventas: no se borra, se archiva (stock 0, fuera de venta y del sitio)
+    res = animals_delete(str(animal["id"]), headers=auth_headers)
+    assert res.status_code == 200 and res.json() == {"archived": True}
+
+    refreshed = animals_get(str(animal["id"]), headers=auth_headers).json()
+    assert refreshed["status"] == "archived"
+    assert refreshed["stock"] == 0
+
+    from pharmatrack.models.products.orm import Product
+    assert db_session.get(Product, animal["product_id"]) is not None
+
+    assert client.get(f"/api/v1/public/animals/{animal['id']}").status_code == 404
+    rows = client.get("/api/v1/public/animals", params={"include_unavailable": True}).json()["data"]
+    assert all(r["id"] != animal["id"] for r in rows)
+
+    # El estado lo pone solo «Eliminar»
+    res = animals_put(str(animal["id"]), json={"status": "archived"}, headers=auth_headers)
+    assert res.status_code == 422
+
+
 def test_genus_requires_group(auth_headers):
     root, sub, genus, sp, morph = _make_taxonomy(auth_headers)
     url = f"/api/v1/genera/{genus['id']}"

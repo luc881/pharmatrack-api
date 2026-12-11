@@ -3,6 +3,7 @@ lote de quantity=1, así se vende por el POS reutilizando todo el flujo de venta
 from typing import Optional
 
 from fastapi import Depends, HTTPException, APIRouter, Query
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, selectinload, joinedload
 from starlette import status
 
@@ -360,8 +361,13 @@ def delete_animal(animal_id: int, db: db_dependency):
     if animal.status == AnimalStatusEnum.DECEASED.value:
         raise HTTPException(status_code=400, detail="No se borra un ejemplar que murió: su historial en la bitácora lo usa.")
 
+    # Con ventas no se borra (sus tickets y cortes usan el producto gemelo):
+    # se archiva, sin stock y fuera de la venta y del sitio
     if db.query(SaleDetail.id).filter(SaleDetail.product_id == animal.product_id).first():
-        raise HTTPException(status_code=400, detail="Cannot delete an animal referenced by a sale.")
+        set_animal_stock(db, animal, 0, closing=False)
+        animal.status = AnimalStatusEnum.ARCHIVED.value
+        db.commit()
+        return JSONResponse({"archived": True})
 
     product = db.get(Product, animal.product_id)
     db.delete(animal)

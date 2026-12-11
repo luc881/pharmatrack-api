@@ -399,6 +399,8 @@ class AnimalUpdate(BaseModel):
             raise ValueError("status 'sold' is managed by the sale flow and cannot be set manually")
         if v == AnimalStatusEnum.DECEASED:
             raise ValueError("status 'deceased' is set by recording a death in the husbandry log")
+        if v == AnimalStatusEnum.ARCHIVED:
+            raise ValueError("status 'archived' is set by deleting an animal that has sales")
         return v
 
     model_config = ConfigDict(extra="forbid")
