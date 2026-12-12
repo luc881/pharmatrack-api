@@ -58,6 +58,9 @@ All endpoints are mounted under `/api/v1`. The `get_db` dependency (in `db/sessi
 - With `users.create`/`users.update` you can only assign a role whose permissions are a subset of yours, and you can't edit a user whose role has more (403).
 - Login also locks an account for 15 min after 10 failures (in-memory per worker, `_failed_logins` in `auth.py`); `forgot-password` sends at most 3 live links per account.
 - Customer (shop) tokens are checked against the DB in `decode_customer_token`: a deleted account's token gets 401 everywhere.
+- Access JWTs carry `sid` (first 16 chars of the stored refresh hash); `require_permission` rejects a token whose `sid` no longer matches `users.remember_token`, so logout, password change/reset or a new login elsewhere end it at once. Refresh does not rotate the refresh token.
+- Who did something always comes from the token, never the body: `user_id` sent to sales, purchases or refunds is overwritten with the caller's id.
+- Role-based checks read the role from the DB (e.g. checkout `unit_price`, admin only), not the `role` claim in the JWT.
 
 ### Pagination
 
@@ -74,7 +77,7 @@ Sales follow a state machine: `draft → completed` (or `cancelled`, `refunded`,
    - `recalc_sale_totals` (`utils/sales_calculations.py`) — recomputes subtotal, tax, discount, total on the `Sale`
 4. Refunds set status to `refunded` or `partially_refunded` automatically via the refund system; these values cannot be set manually via `PUT /sales`.
 
-The POS does not use steps 1–3 for new sales: `POST /sales/checkout` takes branch, items and payments and does all of it in one transaction (all or nothing; the seller comes from the token). An optional `idempotency_key` (unique column on `sales`) makes a retried request return the sale already made. The step-by-step endpoints remain for editing drafts. Payments (`/salepayments`) and batch usages (`/sale-batch-usages`) can only be created, changed or deleted while the sale is `draft`; a batch usage must be of the line's product and the line's usages can't add up to more than its quantity (cancel and refund return stock from them). A refund's `is_reintegrable` and `sale_detail_id` can't change after creation: delete and redo it.
+The POS does not use steps 1–3 for new sales: `POST /sales/checkout` takes branch, items and payments and does all of it in one transaction (all or nothing; the seller comes from the token). An optional `idempotency_key` (unique column on `sales`) makes a retried request return the sale already made. The step-by-step endpoints remain for editing drafts. Payments (`/salepayments`) and batch usages (`/sale-batch-usages`) can only be created, changed or deleted while the sale is `draft`; a batch usage must be of the line's product and the line's usages can't add up to more than its quantity (cancel and refund return stock from them). A refund's `is_reintegrable` and `sale_detail_id` can't change after creation: delete and redo it. Refunds only apply to charged sales (completed / partially refunded / refunded) and their `product_id` must be the line's product. A line discount can't exceed the line amount. Checkout `sold_at` older than 7 days (`SOLD_AT_MAX_AGE_DAYS`) is admin-only.
 
 ### Stock history
 
@@ -104,7 +107,7 @@ Taxonomy: `animal_groups (recursive parent_id tree, e.g. Arácnidos → Tarántu
 
 ### Seeds (run at startup)
 
-`main.py` lifespan calls `seeds/init_db.py` on every startup. Seeders are idempotent (they skip records that already exist). They populate permissions, roles, a superuser, branches, and a full product catalog. The superuser is created only when no active user has the `admin` role; a generated password (no `SUPERUSER_PASSWORD`) is printed once to the log.
+`main.py` lifespan calls `seeds/init_db.py` on every startup. Seeders are idempotent (they skip records that already exist). They populate permissions, roles, a superuser, branches, and a full product catalog. Existing roles only receive permissions created in this same startup (`seed_permissions` returns them), so a permission removed from a role through the API stays removed. The superuser is created only when no active user has the `admin` role; a generated password (no `SUPERUSER_PASSWORD`) is printed once to the log.
 
 ### Rate limiting
 

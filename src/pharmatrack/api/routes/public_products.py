@@ -98,6 +98,9 @@ def _to_public(db, product: Product, stock) -> PublicProductResponse:
                 image=item.component.image if item.component else None,
             )
             for item in items
+            # Un componente borrado o desactivado no se anuncia. Uno oculto
+            # (show_online=False) sí: es parte del kit aunque no se venda suelto.
+            if item.component and item.component.is_active and item.component.deleted_at is None
         ],
     )
 

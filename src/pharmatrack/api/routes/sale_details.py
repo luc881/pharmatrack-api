@@ -18,10 +18,15 @@ from ...models.sales.orm import Sale
 
 
 def _check_max_discount(product, quantity, discount, price_unit=None) -> None:
-    """El descuento de línea no puede superar el tope del producto (%)."""
-    if product.max_discount is None or not discount:
+    """El descuento de línea no puede superar el tope del producto (%) ni el
+    importe de la línea (una línea negativa restaba al total de la venta)."""
+    if not discount:
         return
     price = Decimal(product.price_retail) if price_unit is None else price_unit
+    if Decimal(discount) > price * Decimal(quantity):
+        raise HTTPException(status_code=400, detail="El descuento no puede ser mayor que el importe de la línea.")
+    if product.max_discount is None:
+        return
     max_abs = (price * Decimal(quantity)
                * Decimal(str(product.max_discount)) / Decimal(100))
     if Decimal(discount) > max_abs:

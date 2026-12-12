@@ -1,4 +1,4 @@
-from fastapi import Depends, HTTPException, APIRouter, Request
+from fastapi import BackgroundTasks, Depends, HTTPException, APIRouter, Request
 from typing import Annotated
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -110,15 +110,16 @@ def login_user(request: Request, form_data: auth_dependency, db: db_dependency):
         )
 
     permissions = [p.name for p in user.role.permissions] if user.role else []
+    refresh_token = create_refresh_token()
+    save_refresh_token(db, user.id, refresh_token)
     access_token = create_jwt_token(
         username=user.email,
         user_id=user.id,
         role=user.role.name if user.role else None,
         permissions=permissions,
-        expires_delta=timedelta(minutes=30)
+        expires_delta=timedelta(minutes=30),
+        session_hash=hash_token(refresh_token),
     )
-    refresh_token = create_refresh_token()
-    save_refresh_token(db, user.id, refresh_token)
 
     logger.info("User logged in id=%s email=%s", user.id, user.email)
 
@@ -145,7 +146,8 @@ def refresh_access_token(request: Request, payload: RefreshTokenRequest, db: db_
         user_id=user.id,
         role=user.role.name if user.role else None,
         permissions=permissions,
-        expires_delta=timedelta(minutes=30)
+        expires_delta=timedelta(minutes=30),
+        session_hash=user.remember_token,
     )
 
     logger.info("Token refreshed for user id=%s", user.id)
@@ -179,8 +181,8 @@ _FORGOT_RESPONSE = {"message": "Si el correo existe recibirás un link para rest
     summary="Solicitar reset de contraseña",
 )
 @limiter.limit(LIMIT_AUTH)
-def forgot_password(request: Request, payload: ForgotPasswordRequest, db: db_dependency):
-    from ...utils.email import send_password_reset_email
+def forgot_password(request: Request, payload: ForgotPasswordRequest, db: db_dependency,
+                    background: BackgroundTasks):
 
     user = db.query(User).filter(
         User.email == payload.email,
@@ -213,13 +215,20 @@ def forgot_password(request: Request, payload: ForgotPasswordRequest, db: db_dep
     db.add(reset_token)
     db.commit()
 
-    try:
-        send_password_reset_email(to_email=user.email, token=token)
-    except Exception as e:
-        logger.error("Password reset email FAILED for user id=%s error=%s", user.id, e, exc_info=True)
+    # Después de responder: enviar tarda, y esa diferencia delataba qué
+    # correos tienen cuenta
+    background.add_task(_send_reset_email, user.id, user.email, token)
 
     logger.info("Password reset requested for user id=%s", user.id)
     return _FORGOT_RESPONSE
+
+
+def _send_reset_email(user_id: int, email: str, token: str) -> None:
+    from ...utils.email import send_password_reset_email
+    try:
+        send_password_reset_email(to_email=email, token=token)
+    except Exception as e:
+        logger.error("Password reset email FAILED for user id=%s error=%s", user_id, e, exc_info=True)
 
 
 # =========================================================
@@ -262,6 +271,10 @@ def reset_password(request: Request, payload: ResetPasswordRequest, db: db_depen
         )
 
     user.password = bcrypt_context.hash(payload.new_password)
+    # Este y cualquier otro link pendiente de la cuenta quedan usados
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id, PasswordResetToken.used.is_(False),
+    ).update({"used": True}, synchronize_session=False)
     reset_token.used = True
     # Si alguien más tenía la sesión abierta, la pierde con la contraseña vieja
     user.remember_token = None

@@ -33,6 +33,7 @@ from pharmatrack.utils.validators import (
 )
 from pharmatrack.utils.pagination import paginate
 from ...utils.rate_limit import limiter, LIMIT_READ, LIMIT_WRITE
+from ...utils.security import user_dependency
 from ...utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -301,8 +302,9 @@ def create_provisional(request: Request, body: ProvisionalCreate, db: db_depende
             status_code=status.HTTP_200_OK,
             dependencies=CAN_READ_PRODUCTS)
 @limiter.limit(LIMIT_READ)
-def read_provisional(request: Request, db: db_dependency):
+def read_provisional(request: Request, db: db_dependency, token_data: user_dependency):
     from sqlalchemy import func
+    from ...models.users.orm import User
     from ...models.sales.orm import Sale
     from ...models.sale_details.orm import SaleDetail
     from pharmatrack.types.sales import SaleStatusEnum
@@ -316,6 +318,9 @@ def read_provisional(request: Request, db: db_dependency):
         .group_by(SaleDetail.product_id)
         .all()
     )
+    # Lo vendido es dato de ventas: solo para quien puede verlas
+    me = db.get(User, token_data["id"])
+    sees_sales = bool(me and me.role and any(p.name == "sales.read" for p in me.role.permissions))
     products = (
         db.query(Product)
         .filter(Product.provisional.is_(True), Product.deleted_at.is_(None))
@@ -326,7 +331,8 @@ def read_provisional(request: Request, db: db_dependency):
         ProvisionalReview(
             id=p.id, title=p.title, price_retail=p.price_retail, is_active=p.is_active,
             needs_prep=p.needs_prep, consignor_id=p.consignor_id, created_at=p.created_at,
-            units_sold=float(sold.get(p.id, (0, 0))[0]), amount=sold.get(p.id, (0, 0))[1],
+            units_sold=float(sold.get(p.id, (0, 0))[0]) if sees_sales else None,
+            amount=sold.get(p.id, (0, 0))[1] if sees_sales else None,
         )
         for p in products
     ]

@@ -67,7 +67,15 @@ def test_export_no_se_corta_en_una_pagina_y_filtra_por_estado(
     assert _rows(_book(auth_headers, status_filter="cancelled")["Ventas"]) == []
 
 
-def test_export_dia_y_hora_de_mexico(auth_headers, test_branch, test_product_category, db_session):
+def _as_admin(user, db_session):
+    """Subir una venta con fecha atrasada (más de una semana) es de admin."""
+    user.role.name = "admin"
+    db_session.commit()
+
+
+def test_export_dia_y_hora_de_mexico(auth_headers, test_branch, test_product_category, db_session,
+                                     test_user_with_role_permissions_branch_auth):
+    _as_admin(test_user_with_role_permissions_branch_auth, db_session)
     _, mine, _ = _mixed(auth_headers, test_product_category.id, db_session)
     # 8 pm del 21 en México = 02:00 del 22 en UTC
     _checkout(auth_headers, test_branch, [(mine["id"], 1)], sold_at="2026-09-22T02:00:00Z")
@@ -96,7 +104,9 @@ def test_export_pide_sesion():
 # Los reportes cuentan el día y el mes de México
 # =========================================================
 def test_dashboard_y_estadisticas_cuentan_el_mes_de_mexico(
-        auth_headers, test_branch, test_product_category, db_session):
+        auth_headers, test_branch, test_product_category, db_session,
+        test_user_with_role_permissions_branch_auth):
+    _as_admin(test_user_with_role_permissions_branch_auth, db_session)
     from pharmatrack.utils.mx_day import mx_today
 
     _, mine, _ = _mixed(auth_headers, test_product_category.id, db_session)

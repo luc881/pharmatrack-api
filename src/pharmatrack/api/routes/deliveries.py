@@ -17,7 +17,7 @@ from ...models.deliveries.schemas import (
     DeliveryCreate, DeliveryResponse, DeliveryStatusUpdate, DeliverySummary, DeliveryUpdate,
 )
 from ...models.sales.orm import Sale
-from ...utils.permissions import CAN_CREATE_SALES, CAN_READ_SALES, CAN_UPDATE_SALES
+from ...utils.permissions import CAN_CREATE_SALES, CAN_DELETE_SALES, CAN_READ_SALES, CAN_UPDATE_SALES
 from ...utils.security import user_dependency
 from pharmatrack.utils.pagination import PaginatedResponse, PaginationParams, paginate
 
@@ -123,7 +123,7 @@ def create_delivery(data: DeliveryCreate, db: db_dependency, user: user_dependen
     return _get(db, d.id)
 
 
-@router.put("/{delivery_id}", response_model=DeliveryResponse, dependencies=CAN_CREATE_SALES)
+@router.put("/{delivery_id}", response_model=DeliveryResponse, dependencies=CAN_UPDATE_SALES)
 def update_delivery(delivery_id: int, data: DeliveryUpdate, db: db_dependency):
     d = _get(db, delivery_id)
     _validate(db, data)
@@ -132,7 +132,7 @@ def update_delivery(delivery_id: int, data: DeliveryUpdate, db: db_dependency):
     return _get(db, delivery_id)
 
 
-@router.put("/{delivery_id}/status", response_model=DeliveryResponse, dependencies=CAN_CREATE_SALES)
+@router.put("/{delivery_id}/status", response_model=DeliveryResponse, dependencies=CAN_UPDATE_SALES)
 def update_delivery_status(delivery_id: int, data: DeliveryStatusUpdate, db: db_dependency):
     d = _get(db, delivery_id)
     _set_status(d, data.status)
@@ -140,7 +140,7 @@ def update_delivery_status(delivery_id: int, data: DeliveryStatusUpdate, db: db_
     return _get(db, delivery_id)
 
 
-@router.delete("/{delivery_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=CAN_UPDATE_SALES)
+@router.delete("/{delivery_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=CAN_DELETE_SALES)
 def delete_delivery(delivery_id: int, db: db_dependency):
     db.delete(_get(db, delivery_id))
     db.commit()

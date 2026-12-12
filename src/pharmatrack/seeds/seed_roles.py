@@ -4,7 +4,7 @@ from pharmatrack.models.permissions.orm import Permission
 from pharmatrack.db.session import SessionLocal
 
 
-def seed_roles(db: Session):
+def seed_roles(db: Session, new_permissions: set[str] = frozenset()):
     """
     Crea roles base para el sistema y les asigna los permisos correspondientes.
     """
@@ -74,8 +74,12 @@ def seed_roles(db: Session):
             db.add(role)
             created_count += 1
         else:
-            role.permissions = perms
-            updated_count += 1
+            # Al rol que ya existe solo se le suman los permisos nuevos (módulos
+            # nuevos). Reasignarle todo deshacía en cada arranque lo que se le
+            # hubiera quitado desde Roles.
+            added = [p for p in perms if p.name in new_permissions and p not in role.permissions]
+            role.permissions.extend(added)
+            updated_count += bool(added)
 
     db.commit()
 

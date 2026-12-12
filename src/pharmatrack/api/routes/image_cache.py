@@ -37,13 +37,14 @@ def cache_filename(url: str) -> str:
 # Solo acepta URLs de Cloudinary para no ser un redirector abierto.
 @router.get("", summary="Imagen cacheada para modo offline")
 def get_cached_image(u: str):
-    if not u.startswith(CLOUDINARY_PREFIX):
+    # Sin caché (producción) no hay nada que servir: tampoco se redirige, para
+    # no prestar el dominio del API a imágenes de otras cuentas de Cloudinary
+    if not settings.image_cache_dir or not u.startswith(CLOUDINARY_PREFIX):
         raise HTTPException(status_code=404, detail="URL no permitida")
 
-    if settings.image_cache_dir:
-        path = Path(settings.image_cache_dir) / cache_filename(u)
-        if path.is_file():
-            return FileResponse(path)
+    path = Path(settings.image_cache_dir) / cache_filename(u)
+    if path.is_file():
+        return FileResponse(path)
 
     return RedirectResponse(u)
 

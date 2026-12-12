@@ -79,15 +79,16 @@ def test_create_purchase_invalid_supplier(auth_headers, test_user_with_role_perm
     assert response.json()["detail"] == "Supplier not found"
 
 
-def test_create_purchase_invalid_user(auth_headers, test_supplier):
+def test_create_purchase_invalid_user(auth_headers, test_supplier, test_user_with_role_permissions_branch_auth):
+    # El user_id del cuerpo se ignora: registra quien tiene la sesión (auditoría #14)
     payload = {
         "supplier_id": test_supplier.id,
         "user_id": 9999,
         "total": 100.00,
     }
     response = purchase_post("/", json=payload, headers=auth_headers)
-    assert response.status_code == status.HTTP_404_NOT_FOUND
-    assert response.json()["detail"] == "User not found"
+    assert response.status_code == status.HTTP_201_CREATED
+    assert response.json()["user_id"] == test_user_with_role_permissions_branch_auth.id
 
 
 def test_create_purchase_no_auth(test_supplier, test_user_with_role_permissions_branch_auth):
@@ -130,11 +131,11 @@ def test_update_purchase_invalid_supplier(auth_headers, test_purchase):
     assert response.json()["detail"] == "Supplier not found"
 
 
-def test_update_purchase_invalid_user(auth_headers, test_purchase):
+def test_update_purchase_invalid_user(auth_headers, test_purchase, test_user_with_role_permissions_branch_auth):
     payload = {"user_id": 9999}
     response = purchase_put(f"/{test_purchase.id}", json=payload, headers=auth_headers)
-    assert response.status_code == status.HTTP_404_NOT_FOUND
-    assert response.json()["detail"] == "User not found"
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["user_id"] == test_user_with_role_permissions_branch_auth.id
 
 
 def test_update_purchase_no_auth(test_purchase):

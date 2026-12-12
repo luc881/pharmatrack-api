@@ -74,17 +74,35 @@ def test_checkout_sin_auth(test_branch, test_product):
 # =========================================================
 # sold_at: la hora real de una venta que se sube después
 # =========================================================
+def _hace_dos_dias():
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc) - timedelta(days=2)).replace(microsecond=0)
+
+
 def test_checkout_guarda_sold_at(auth_headers, test_branch, test_product, test_product_batch):
-    body = _body(test_branch, test_product, sold_at="2026-11-13T18:30:00Z")
+    when = _hace_dos_dias()
+    body = _body(test_branch, test_product, sold_at=when.strftime("%Y-%m-%dT%H:%M:%SZ"))
     res = client.post(URL, json=body, headers=auth_headers)
     assert res.status_code == status.HTTP_201_CREATED, res.text
-    assert res.json()["date_sale"] == "2026-11-13T18:30:00+00:00"
+    assert res.json()["date_sale"] == when.isoformat()
 
 
 def test_checkout_convierte_sold_at_a_utc(auth_headers, test_branch, test_product, test_product_batch):
-    body = _body(test_branch, test_product, sold_at="2026-11-13T12:30:00-06:00")
+    from datetime import timedelta, timezone
+    when = _hace_dos_dias()
+    local = when.astimezone(timezone(timedelta(hours=-6)))
+    body = _body(test_branch, test_product, sold_at=local.isoformat())
     res = client.post(URL, json=body, headers=auth_headers)
-    assert res.json()["date_sale"] == "2026-11-13T18:30:00+00:00"
+    assert res.json()["date_sale"] == when.isoformat()
+
+
+def test_checkout_atrasado_mas_de_una_semana_solo_admin(auth_headers, test_branch, test_product,
+                                                        test_product_batch):
+    """Un cajero no mete ventas en un corte ya cerrado (auditoría #42)."""
+    from datetime import timedelta
+    old = (_hace_dos_dias() - timedelta(days=8)).isoformat()
+    res = client.post(URL, json=_body(test_branch, test_product, sold_at=old), headers=auth_headers)
+    assert res.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_checkout_con_reloj_adelantado_usa_la_hora_del_servidor(auth_headers, test_branch, test_product, test_product_batch):
@@ -154,8 +172,12 @@ def test_checkout_de_cero_pesos_va_sin_pagos(auth_headers, test_branch, test_pro
 
 
 def _admin_headers(user, role="admin"):
+    """El rol se lee de la BD (no del token): se le pone de verdad."""
     from datetime import timedelta
     from pharmatrack.utils.security import create_jwt_token
+    from sqlalchemy.orm import object_session
+    user.role.name = role
+    object_session(user).commit()
     token = create_jwt_token(username=user.email, user_id=user.id, role=role,
                              expires_delta=timedelta(minutes=30))
     return {"Authorization": f"Bearer {token}"}

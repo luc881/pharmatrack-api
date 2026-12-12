@@ -28,10 +28,10 @@ def init_db():
 
         # ── Seguridad ─────────────────────────────
         print("🔐 Permisos...")
-        seed_permissions(db)
+        new_permissions = seed_permissions(db)
 
         print("\n👥 Roles...")
-        seed_roles(db)
+        seed_roles(db, new_permissions)
 
         # ── Configuración base ────────────────────
         print("\n🏪 Sucursales...")

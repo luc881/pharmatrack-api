@@ -12,9 +12,9 @@ from ...models.refund_products.orm import RefundProduct
 from ...models.refund_products.schemas import RefundProductCreate, RefundProductResponse, RefundProductUpdate
 from ...models.products.orm import Product
 from ...models.sale_details.orm import SaleDetail
-from ...models.users.orm import User
 from ...models.product_batch.orm import ProductBatch
 from ...models.sales.orm import Sale
+from ...utils.security import user_dependency
 from ...utils.permissions import CAN_READ_REFUND_PRODUCTS, CAN_CREATE_REFUND_PRODUCTS, CAN_UPDATE_REFUND_PRODUCTS, \
     CAN_DELETE_REFUND_PRODUCTS
 
@@ -39,6 +39,12 @@ def validate_max_refund_quantity(db: Session, sale_detail_id: int, refund_id_to_
     sale_detail = db.query(SaleDetail).filter(SaleDetail.id == sale_detail_id).with_for_update().first()
     if not sale_detail:
         raise HTTPException(status_code=404, detail="Sale detail not found")
+    # Solo se devuelve lo que se cobró: una venta cancelada ya regresó su
+    # stock, y devolverla lo regresaba otra vez
+    sale = db.query(Sale).filter(Sale.id == sale_detail.sale_id).with_for_update().first()
+    if sale is None or sale.status not in (SaleStatusEnum.COMPLETED, SaleStatusEnum.PARTIALLY_REFUNDED,
+                                           SaleStatusEnum.REFUNDED):
+        raise HTTPException(status_code=400, detail="Solo se devuelve de una venta cobrada.")
 
     # Obtener todos los refunds existentes para este sale_detail
     query = db.query(func.sum(RefundProduct.quantity)).filter(
@@ -156,7 +162,7 @@ def read_all(db: db_dependency):
     status_code=status.HTTP_201_CREATED,
     dependencies=CAN_CREATE_REFUND_PRODUCTS
 )
-def create(refund_product: RefundProductCreate, db: db_dependency):
+def create(refund_product: RefundProductCreate, db: db_dependency, token_data: user_dependency):
     # Validar producto
     product = db.query(Product).filter(Product.id == refund_product.product_id).first()
     if not product:
@@ -170,12 +176,12 @@ def create(refund_product: RefundProductCreate, db: db_dependency):
         ).first()
         if not sale_detail:
             raise HTTPException(status_code=404, detail="Associated sale detail not found")
+        # Se devuelve el producto de esa línea, no otro (el stock se regresa a él)
+        if sale_detail.product_id != refund_product.product_id:
+            raise HTTPException(status_code=400, detail="El producto no es el de esa línea de venta.")
 
-    # Validar usuario si se proporciona
-    if refund_product.user_id:
-        user = db.query(User).filter(User.id == refund_product.user_id).first()
-        if not user:
-            raise HTTPException(status_code=404, detail="Associated user not found")
+    # Quien registra la devolución es quien tiene la sesión
+    refund_product.user_id = token_data["id"]
 
     # VALIDACIÓN CRÍTICA: No superar cantidad original de la venta
     if sale_detail:
@@ -261,7 +267,7 @@ def create(refund_product: RefundProductCreate, db: db_dependency):
     status_code=status.HTTP_200_OK,
     dependencies=CAN_UPDATE_REFUND_PRODUCTS
 )
-def update(id: int, refund_product: RefundProductUpdate, db: db_dependency):
+def update(id: int, refund_product: RefundProductUpdate, db: db_dependency, token_data: user_dependency):
     existing_refund = db.query(RefundProduct).filter(RefundProduct.id == id).first()
     if not existing_refund:
         raise HTTPException(status_code=404, detail="Refund product not found")
@@ -290,10 +296,8 @@ def update(id: int, refund_product: RefundProductUpdate, db: db_dependency):
             raise HTTPException(status_code=404, detail="New sale detail not found")
         sale_detail = new_sale_detail
 
-    if refund_product.user_id:
-        user = db.query(User).filter(User.id == refund_product.user_id).first()
-        if not user:
-            raise HTTPException(status_code=404, detail="Associated user not found")
+    if refund_product.user_id is not None:
+        refund_product.user_id = token_data["id"]
 
     # -----------------------
     # VALIDACIÓN CRÍTICA: No superar cantidad original de la venta

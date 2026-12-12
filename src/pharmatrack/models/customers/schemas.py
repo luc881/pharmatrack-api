@@ -1,7 +1,8 @@
+import json
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 
-from pydantic import Field, BaseModel, ConfigDict, field_validator
+from pydantic import Field, BaseModel, ConfigDict, field_validator, model_validator
 
 from .orm import DELIVERY_METHODS, ORDER_STATUSES
 
@@ -62,10 +63,18 @@ class CustomerUpdate(AddressFields):
     name: Optional[str] = Field(None, max_length=255)
     phone: Optional[str] = Field(None, max_length=50)
     # Acotados: se guardan tal cual en la fila del cliente
-    favorites: Optional[List[str]] = Field(None, max_length=500)
+    favorites: Optional[List[Annotated[str, Field(max_length=40)]]] = Field(None, max_length=500)
     cart: Optional[List[dict]] = Field(None, max_length=200)
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("cart")
+    @classmethod
+    def cart_items_small(cls, v):
+        # Cada renglón es {key, title, price, qty, image, ...}: nada que pase de 2 KB
+        if v and any(len(json.dumps(i, default=str)) > 2000 for i in v):
+            raise ValueError("Renglón del carrito demasiado grande")
+        return v
 
 
 class GoogleSignIn(BaseModel):
@@ -88,6 +97,13 @@ class OrderItemIn(BaseModel):
     qty: float = Field(..., gt=0, le=100_000)
 
     model_config = ConfigDict(extra="ignore")
+
+    @model_validator(mode="after")
+    def whole_units_for_animals(self):
+        # Solo los productos (pr-) se venden a granel; animales y paquetes, enteros
+        if not self.key.startswith("pr-") and not float(self.qty).is_integer():
+            raise ValueError("Los animales y paquetes se piden en unidades enteras")
+        return self
 
 
 class OrderCreate(BaseModel):

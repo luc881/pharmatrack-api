@@ -3,7 +3,7 @@ from typing import Annotated, Optional
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from ...db.session import get_db, db_dependency
 from starlette import status
 from pydantic import BaseModel, EmailStr
@@ -33,6 +33,8 @@ from ...utils.rate_limit import limiter, LIMIT_READ, LIMIT_WRITE
 from ...utils.security import user_dependency
 from .sale_details import build_sale_detail
 from ...utils.logger import get_logger
+
+SOLD_AT_MAX_AGE_DAYS = 7
 
 logger = get_logger(__name__)
 
@@ -197,7 +199,8 @@ def sales_summary(
     status_code=status.HTTP_200_OK,
     dependencies=CAN_READ_SALES,
 )
-def email_ticket(sale_id: int, body: EmailTicketRequest, db: db_dependency):
+@limiter.limit("10/minute")  # manda correos a cualquier dirección: con tope
+def email_ticket(request: Request, sale_id: int, body: EmailTicketRequest, db: db_dependency):
     from ...models.products.orm import Product
     from ...models.sale_details.orm import SaleDetail
     from ...models.sale_payments.orm import SalePayment
@@ -380,9 +383,9 @@ def read_by_id(sale_id: int, db: db_dependency):
     dependencies=CAN_CREATE_SALES,
 )
 @limiter.limit(LIMIT_WRITE)
-def create(request: Request, sale: SaleCreate, db: db_dependency):
-    if not db.query(User).filter_by(id=sale.user_id).first():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="User ID does not exist.")
+def create(request: Request, sale: SaleCreate, db: db_dependency, token_data: user_dependency):
+    # Quien registra es quien tiene la sesión, no lo que diga el cuerpo
+    sale.user_id = token_data["id"]
 
     if not db.query(Branch).filter_by(id=sale.branch_id).first():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Branch ID does not exist.")
@@ -607,9 +610,21 @@ def checkout(request: Request, body: SaleCheckout, db: db_dependency, token_data
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Branch ID does not exist.")
 
     # Cobrar a otro precio que el del producto: solo un administrador
-    if any(i.unit_price is not None for i in body.items) and token_data.get("user_role") not in ("admin", "superadmin"):
+    # El rol de la BD, no el del token: a quien le quitaron el admin no le
+    # sigue sirviendo el token viejo
+    seller = db.get(User, token_data["id"])
+    role_name = seller.role.name if seller and seller.role else None
+    if any(i.unit_price is not None for i in body.items) and role_name not in ("admin", "superadmin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                             detail="Solo un administrador puede cambiar el precio al cobrar.")
+
+    # Una venta de hace más de una semana (fecha atrasada) la sube solo un
+    # admin: si no, un cajero podía meter ventas en un corte ya cerrado.
+    # La venta rápida sin internet sube en cuanto hay red, así que cabe.
+    if body.sold_at and role_name not in ("admin", "superadmin") and (
+            datetime.now(timezone.utc).replace(tzinfo=None) - body.sold_at > timedelta(days=SOLD_AT_MAX_AGE_DAYS)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Una venta de hace más de una semana la registra un administrador.")
 
     sale = Sale(
         user_id=token_data["id"],
@@ -658,14 +673,15 @@ def checkout(request: Request, body: SaleCheckout, db: db_dependency, token_data
     status_code=status.HTTP_200_OK,
     dependencies=CAN_UPDATE_SALES,
 )
-def update(sale_id: int, sale: SaleUpdate, db: db_dependency):
+def update(sale_id: int, sale: SaleUpdate, db: db_dependency, token_data: user_dependency):
     existing_sale = db.query(Sale).filter(Sale.id == sale_id).first()
 
     if not existing_sale:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sale not found.")
 
-    if sale.user_id and not db.query(User).filter_by(id=sale.user_id).first():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="User ID does not exist.")
+    # Reasignar el vendedor solo a uno mismo (editar un borrador lo hace suyo)
+    if sale.user_id is not None:
+        sale.user_id = token_data["id"]
 
     if sale.branch_id and not db.query(Branch).filter_by(id=sale.branch_id).first():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Branch ID does not exist.")

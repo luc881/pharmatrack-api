@@ -61,14 +61,15 @@ def test_create_sale_missing_fields(auth_headers):
     assert "detail" in response.json()
 
 
-def test_create_sale_invalid_user(auth_headers, test_branch):
+def test_create_sale_invalid_user(auth_headers, test_branch, test_user_with_role_permissions_branch_auth):
+    # El user_id del cuerpo se ignora: vende quien tiene la sesión (auditoría #19)
     payload = {
         "user_id": 9999,
         "branch_id": test_branch.id,
     }
     response = sales_post("/", json=payload, headers=auth_headers)
-    assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert response.json()["detail"] == "User ID does not exist."
+    assert response.status_code == status.HTTP_201_CREATED
+    assert response.json()["user_id"] == test_user_with_role_permissions_branch_auth.id
 
 
 def test_create_sale_invalid_branch(auth_headers, test_user_with_role_permissions_branch_auth):
@@ -129,11 +130,11 @@ def test_update_sale_not_found(auth_headers):
     assert response.json()["detail"] == "Sale not found."
 
 
-def test_update_sale_invalid_user(auth_headers, test_sale, test_branch):
+def test_update_sale_invalid_user(auth_headers, test_sale, test_branch, test_user_with_role_permissions_branch_auth):
     payload = {"user_id": 9999, "branch_id": test_branch.id}
     response = sales_put(f"/{test_sale.id}", json=payload, headers=auth_headers)
-    assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert response.json()["detail"] == "User ID does not exist."
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["user_id"] == test_user_with_role_permissions_branch_auth.id
 
 
 def test_update_sale_invalid_branch(auth_headers, test_sale, test_user_with_role_permissions_branch_auth):

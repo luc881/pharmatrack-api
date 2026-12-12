@@ -131,8 +131,9 @@ def test_create_refund_product_invalid_sale_detail(
 
 
 def test_create_refund_product_invalid_user(
-    auth_headers, test_product, completed_sale_detail
+    auth_headers, test_product, completed_sale_detail, test_user_with_role_permissions_branch_auth
 ):
+    # El user_id del cuerpo se ignora: registra quien tiene la sesión (auditoría #28)
     payload = {
         "product_id": test_product.id,
         "quantity": 1,
@@ -141,8 +142,8 @@ def test_create_refund_product_invalid_user(
         "is_reintegrable": False,
     }
     response = rp_post("/", json=payload, headers=auth_headers)
-    assert response.status_code == status.HTTP_404_NOT_FOUND
-    assert response.json()["detail"] == "Associated user not found"
+    assert response.status_code == status.HTTP_201_CREATED
+    assert response.json()["user_id"] == test_user_with_role_permissions_branch_auth.id
 
 
 def test_create_refund_product_exceeds_quantity(
@@ -173,7 +174,10 @@ def test_create_refund_product_no_auth(test_product, test_user_with_role_permiss
 # ==================================================================
 # UPDATE
 # ==================================================================
-def test_update_refund_product_change_quantity(auth_headers, test_refund_product):
+def test_update_refund_product_change_quantity(auth_headers, test_refund_product, db_session):
+    # solo se devuelve de una venta cobrada (auditoría #15)
+    test_refund_product.sale_detail.sale.status = "completed"
+    db_session.commit()
     # test_refund_product tiene quantity=1, is_reintegrable=False
     # El route valida max_quantity contra sale_detail.quantity (=2), pero
     # como is_reintegrable=False el route no entra en la lógica de stock.
@@ -200,14 +204,16 @@ def test_update_refund_product_invalid_product(auth_headers, test_refund_product
     assert response.json()["detail"] == "Associated product not found"
 
 
-def test_update_refund_product_invalid_user(auth_headers, test_refund_product):
+def test_update_refund_product_invalid_user(auth_headers, test_refund_product, test_user_with_role_permissions_branch_auth, db_session):
+    test_refund_product.sale_detail.sale.status = "completed"
+    db_session.commit()
     response = rp_put(
         f"/{test_refund_product.id}",
         json={"user_id": 9999},
         headers=auth_headers,
     )
-    assert response.status_code == status.HTTP_404_NOT_FOUND
-    assert response.json()["detail"] == "Associated user not found"
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["user_id"] == test_user_with_role_permissions_branch_auth.id
 
 
 def test_update_refund_product_no_auth(test_refund_product):

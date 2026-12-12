@@ -28,11 +28,16 @@ auth_dependency = Annotated[OAuth2PasswordRequestForm, Depends()]
 # 🔹 Constantes
 # =========================================================
 REFRESH_TOKEN_EXPIRE_DAYS = 7
+# Caracteres del hash del refresh que van en el JWT (sid)
+SID_LEN = 16
 
 
 # =========================================================
 # 🔹 Autenticación
 # =========================================================
+_DUMMY_HASH = bcrypt_context.hash("no-es-una-contraseña")
+
+
 def authenticate_user(db, email: str, password: str):
     user_model = (
         db.query(User)
@@ -40,7 +45,12 @@ def authenticate_user(db, email: str, password: str):
         .filter(User.email == email, User.deleted_at.is_(None))
         .first()
     )
-    if not user_model or not bcrypt_context.verify(password, user_model.password):
+    if not user_model:
+        # Igual se paga un bcrypt: si no, responder más rápido delataba qué
+        # correos son de alguien del personal
+        bcrypt_context.verify(password, _DUMMY_HASH)
+        return False
+    if not bcrypt_context.verify(password, user_model.password):
         return False
     return user_model
 
@@ -54,6 +64,7 @@ def create_jwt_token(
     role: str,
     expires_delta: timedelta,
     permissions: list[str] | None = None,
+    session_hash: str | None = None,
 ):
     encode = {
         "sub": username,
@@ -61,6 +72,10 @@ def create_jwt_token(
         "role": role,
         "permissions": permissions or [],
     }
+    if session_hash:
+        # Ata el token a la sesión (el refresh guardado): al cerrar sesión o
+        # cambiar la contraseña deja de servir ya, no hasta que caduque
+        encode["sid"] = session_hash[:SID_LEN]
     expires = datetime.now(timezone.utc) + expires_delta
     encode.update({"exp": expires})
     return jwt.encode(encode, settings.secret_key, algorithm=settings.algorithm)
@@ -85,7 +100,7 @@ async def decode_jwt_token(token: oauth2_dependency, request: Request):
             raise credentials_exception
         # Quién y desde dónde, para el historial de stock (stock_movements)
         actor.set((user_id, f"{request.method} {request.url.path}"[:120]))
-        return {"username": username, "id": user_id, "user_role": user_role}
+        return {"username": username, "id": user_id, "user_role": user_role, "sid": payload.get("sid")}
     except JWTError:
         raise credentials_exception
 
@@ -223,6 +238,15 @@ def require_permission(permission: str):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid authentication credentials"
+            )
+
+        # ponytail: los tokens sin sid (de antes de este cambio) siguen hasta
+        # caducar (30 min); desde aquí todos los emite el login/refresh con sid
+        sid = token_data.get("sid")
+        if sid and (user.remember_token or "")[:SID_LEN] != sid:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session ended"
             )
 
         if not user.role or user.role.deleted_at is not None:

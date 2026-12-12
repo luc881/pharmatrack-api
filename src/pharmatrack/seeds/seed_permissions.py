@@ -113,18 +113,20 @@ PERMISSIONS = [
 
 
 def seed_permissions(db: Session):
-    """Agrega permisos base a la base de datos, sin duplicar los existentes."""
-    created_count = 0
+    """Agrega permisos base a la base de datos, sin duplicar los existentes.
+    Devuelve los nombres nuevos (seed_roles solo agrega esos a roles que ya existen)."""
+    created = set()
 
     for perm_name in PERMISSIONS:
         exists = db.query(Permission).filter_by(name=perm_name).first()
         if not exists:
             permission = Permission(name=perm_name)
             db.add(permission)
-            created_count += 1
+            created.add(perm_name)
 
     db.commit()
-    print(f"✅ Seeding completado: {created_count} nuevos permisos creados.")
+    print(f"✅ Seeding completado: {len(created)} nuevos permisos creados.")
+    return created
 
 
 if __name__ == "__main__":

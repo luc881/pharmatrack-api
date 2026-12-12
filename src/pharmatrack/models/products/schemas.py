@@ -25,7 +25,7 @@ from pharmatrack.utils.normalize import norm_title, norm_sku, norm_unit
 
 
 class BulkDeleteRequest(BaseModel):
-    ids: List[int] = Field(..., min_length=1, description="IDs a eliminar")
+    ids: List[int] = Field(..., min_length=1, max_length=500, description="IDs a eliminar (máx. 500)")
 
 
 # =========================================================
@@ -420,6 +420,7 @@ class ProvisionalReview(BaseModel):
     is_active: bool
     needs_prep: bool
     consignor_id: Optional[int] = None
-    units_sold: float
-    amount: Decimal
+    # None = quien consulta no tiene sales.read
+    units_sold: Optional[float] = None
+    amount: Optional[Decimal] = None
     created_at: Optional[datetime] = None

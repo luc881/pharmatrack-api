@@ -173,7 +173,7 @@ def test_create_product_batch_invalid_product(auth_headers):
     payload = {
         "product_id": 999999,
         "lot_code": "B2025-02",
-        "expiration_date": "2026-11-30",
+        "expiration_date": "2030-11-30",
         "quantity": 50,
         "purchase_price": 10.00,
     }
@@ -214,13 +214,13 @@ def test_create_product_batch_no_auth(test_product):
 def test_update_product_batch(auth_headers, test_product_batch):
     payload = {
         "quantity": 80,
-        "expiration_date": "2026-11-30",
+        "expiration_date": "2030-11-30",
     }
     response = batch_put(str(test_product_batch.id), json=payload, headers=auth_headers)
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
     assert data["quantity"] == 80
-    assert data["expiration_date"] == "2026-11-30"
+    assert data["expiration_date"] == "2030-11-30"
 
 
 def test_update_product_batch_not_found(auth_headers):

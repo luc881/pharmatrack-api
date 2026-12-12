@@ -699,6 +699,7 @@ def sync_order_payment(request: Request, order_id: int, db: db_dependency,
 
 @router.post("/payments/webhook", summary="Mercado Pago: aviso de pago",
              status_code=status.HTTP_200_OK)
+@limiter.limit("120/minute")
 async def mercadopago_webhook(request: Request, db: db_dependency):
     """Público y sin auth (lo llama Mercado Pago). No confía en el cuerpo:
     solo toma el id del pago y lo consulta con nuestro token."""
@@ -714,8 +715,10 @@ async def mercadopago_webhook(request: Request, db: db_dependency):
         or request.query_params.get("id")
         or ""
     )
-    # Siempre 200: si respondemos error, Mercado Pago reintenta en bucle
-    if not payment_id:
+    # Siempre 200: si respondemos error, Mercado Pago reintenta en bucle.
+    # Los ids de pago de Mercado Pago son números: otra cosa no se consulta
+    # (va dentro de la ruta de su API)
+    if not (payment_id.isascii() and payment_id.isdigit()) or len(payment_id) > 20:
         return {"received": True}
 
     # Filtro previo: descarta ruido sin gastar una llamada a Mercado Pago.

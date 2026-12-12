@@ -14,7 +14,7 @@ from ...models.purchases.schemas import (
     PaginationParams,
 )
 from ...models.suppliers.orm import Supplier
-from ...models.users.orm import User
+from ...utils.security import user_dependency
 from ...utils.permissions import (
     CAN_READ_PURCHASES,
     CAN_CREATE_PURCHASES,
@@ -80,11 +80,11 @@ def read_one(purchase_id: int, db: db_dependency):
     dependencies=CAN_CREATE_PURCHASES,
 )
 @limiter.limit(LIMIT_WRITE)
-def create(request: Request, payload: PurchaseCreate, db: db_dependency):
+def create(request: Request, payload: PurchaseCreate, db: db_dependency, token_data: user_dependency):
     if not db.get(Supplier, payload.supplier_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Supplier not found")
-    if not db.get(User, payload.user_id):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    # Quien registra la compra es quien tiene la sesión, no lo que diga el cuerpo
+    payload.user_id = token_data["id"]
 
     purchase = Purchase(**payload.model_dump(exclude={"items"}, exclude_none=True))
     db.add(purchase)
@@ -105,7 +105,8 @@ def create(request: Request, payload: PurchaseCreate, db: db_dependency):
     dependencies=CAN_UPDATE_PURCHASES,
 )
 @limiter.limit(LIMIT_WRITE)
-def update(request: Request, purchase_id: int, payload: PurchaseUpdate, db: db_dependency):
+def update(request: Request, purchase_id: int, payload: PurchaseUpdate, db: db_dependency,
+           token_data: user_dependency):
     purchase = db.get(Purchase, purchase_id)
     if not purchase:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Purchase not found")
@@ -114,8 +115,8 @@ def update(request: Request, purchase_id: int, payload: PurchaseUpdate, db: db_d
 
     if "supplier_id" in data and not db.get(Supplier, data["supplier_id"]):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Supplier not found")
-    if "user_id" in data and not db.get(User, data["user_id"]):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if "user_id" in data:
+        data["user_id"] = token_data["id"]
 
     for key, value in data.items():
         setattr(purchase, key, value)

@@ -56,7 +56,7 @@ class SaleCheckoutItem(BaseModel):
     product_id: int = Field(..., gt=0)
     quantity: Decimal = Field(..., gt=0)
     discount: Decimal = Field(0, ge=0)
-    description: Optional[str] = None
+    description: Optional[str] = Field(None, max_length=500)
     # Precio al vuelo de la venta rápida (solo admin): esta línea se cobra a
     # este precio; el producto no cambia
     unit_price: Optional[Decimal] = Field(None, ge=0)
@@ -67,8 +67,8 @@ class SaleCheckoutItem(BaseModel):
 class SaleCheckout(BaseModel):
     branch_id: int = Field(..., gt=0)
     description: Optional[str] = None
-    items: List[SaleCheckoutItem] = Field(..., min_length=1)
-    payments: List[SalePaymentBase] = Field(default_factory=list)
+    items: List[SaleCheckoutItem] = Field(..., min_length=1, max_length=300)
+    payments: List[SalePaymentBase] = Field(default_factory=list, max_length=20)
     idempotency_key: Optional[str] = Field(None, min_length=8, max_length=64)
     # Hora real de la venta cuando se sube después (venta rápida sin internet)
     sold_at: Optional[datetime] = None

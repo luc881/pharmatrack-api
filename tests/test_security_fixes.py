@@ -295,3 +295,173 @@ def test_login_locks_account_after_many_failures(test_user_with_role_permissions
     assert client.post("/api/v1/auth/token", data=form).status_code == 429
     auth._failed_logins.clear()
     assert client.post("/api/v1/auth/token", data=form).status_code == 200
+
+
+# =========================================================
+# Auditoría 2026-12-11 — hallazgos de riesgo bajo
+# =========================================================
+def test_reset_password_burns_other_links(db_session, test_user_with_role_permissions_branch_auth):
+    from pharmatrack.models.password_reset_tokens.orm import PasswordResetToken
+
+    user = test_user_with_role_permissions_branch_auth
+    _reset_token(db_session, user)
+    db_session.add(PasswordResetToken(token=hash_token("tok-otro"), user_id=user.id, used=False,
+                                      expires_at=datetime.now(timezone.utc) + timedelta(minutes=15)))
+    db_session.commit()
+    ok = client.post("/api/v1/auth/reset-password", json={"token": "tok-123", "new_password": "NuevaClave123"})
+    assert ok.status_code == 200, ok.text
+    again = client.post("/api/v1/auth/reset-password", json={"token": "tok-otro", "new_password": "OtraClave1234"})
+    assert again.status_code == 400
+
+
+def test_logout_kills_the_access_token(test_user_with_role_permissions_branch_auth):
+    from pharmatrack.api.routes import auth
+
+    auth._failed_logins.clear()
+    login = client.post("/api/v1/auth/token", data={"username": "test@example.com",
+                                                    "password": "secureMpassword123"})
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert client.get("/api/v1/users", headers=headers).status_code == 200
+    # el refresh sigue dando tokens que sirven
+    refreshed = client.post("/api/v1/auth/refresh", json={"refresh_token": login.json()["refresh_token"]})
+    h2 = {"Authorization": f"Bearer {refreshed.json()['access_token']}"}
+    assert client.get("/api/v1/users", headers=h2).status_code == 200
+
+    assert client.post("/api/v1/auth/logout", headers=headers).status_code == 200
+    assert client.get("/api/v1/users", headers=headers).status_code == 401
+    assert client.get("/api/v1/users", headers=h2).status_code == 401
+
+
+def test_delivery_edit_and_delete_need_update_and_delete(db_session, make_permission):
+    headers, _, _ = _limited_headers(db_session, make_permission, ["sales.read", "sales.create"])
+    assert client.put("/api/v1/deliveries/1", json={}, headers=headers).status_code == 403
+    assert client.put("/api/v1/deliveries/1/status", json={"status": "delivered"}, headers=headers).status_code == 403
+    headers2, _, _ = _limited_headers(db_session, make_permission, ["sales.read", "sales.update"],
+                                      email="otro@example.com")
+    assert client.delete("/api/v1/deliveries/1", headers=headers2).status_code == 403
+
+
+def test_sale_and_purchase_author_comes_from_the_session(
+        auth_headers, test_branch, test_supplier, test_user_with_role_permissions_branch_auth, db_session):
+    from pharmatrack.models.users.orm import User
+
+    other = User(name="Otra", surname="Persona", email="otra@example.com", password="x")
+    db_session.add(other)
+    db_session.commit()
+    me = test_user_with_role_permissions_branch_auth.id
+
+    sale = client.post("/api/v1/sales", json={"user_id": other.id, "branch_id": test_branch.id},
+                       headers=auth_headers)
+    assert sale.status_code == 201, sale.text
+    assert sale.json()["user_id"] == me
+    upd = client.put(f"/api/v1/sales/{sale.json()['id']}", json={"user_id": other.id}, headers=auth_headers)
+    assert upd.json()["user_id"] == me
+
+    purchase = client.post("/api/v1/purchases", headers=auth_headers, json={
+        "supplier_id": test_supplier.id, "user_id": other.id, "total": 10})
+    assert purchase.status_code == 201, purchase.text
+    assert purchase.json()["user_id"] == me
+
+
+def test_refund_needs_a_charged_sale_and_the_line_product(
+        auth_headers, db_session, test_sale_detail, another_product, test_user_with_role_permissions_branch_auth):
+    body = {"product_id": test_sale_detail.product_id, "sale_detail_id": test_sale_detail.id,
+            "quantity": 1, "is_reintegrable": False}
+    # borrador o cancelada: no hay nada cobrado que devolver
+    assert client.post("/api/v1/refundproducts", json=body, headers=auth_headers).status_code == 400
+    test_sale_detail.sale.status = "completed"
+    db_session.commit()
+    wrong = client.post("/api/v1/refundproducts", json={**body, "product_id": another_product.id},
+                        headers=auth_headers)
+    assert wrong.status_code == 400
+    ok = client.post("/api/v1/refundproducts", json={**body, "user_id": 999}, headers=auth_headers)
+    assert ok.status_code == 201, ok.text
+    assert ok.json()["user_id"] == test_user_with_role_permissions_branch_auth.id
+
+
+def test_line_discount_cannot_exceed_the_line(auth_headers, test_branch, test_product, test_product_batch):
+    body = {"branch_id": test_branch.id, "payments": [],
+            "items": [{"product_id": test_product.id, "quantity": "1", "discount": "999"}]}
+    assert client.post("/api/v1/sales/checkout", json=body, headers=auth_headers).status_code == 400
+
+
+def test_price_override_reads_the_role_from_the_db(test_branch, test_product, test_product_batch,
+                                                   test_user_with_role_permissions_branch_auth):
+    from pharmatrack.utils.security import create_jwt_token
+
+    user = test_user_with_role_permissions_branch_auth  # rol «manager» en la BD
+    token = create_jwt_token(username=user.email, user_id=user.id, role="admin",
+                             expires_delta=timedelta(minutes=30))
+    body = {"branch_id": test_branch.id, "payments": [],
+            "items": [{"product_id": test_product.id, "quantity": "1", "unit_price": "1.00"}]}
+    res = client.post("/api/v1/sales/checkout", json=body, headers={"Authorization": f"Bearer {token}"})
+    assert res.status_code == 403
+
+
+def test_shop_inputs_are_bounded(fake_google):
+    from .test_shop import _sign_in
+
+    headers = _sign_in()
+    big = client.put("/api/v1/shop/me", headers=headers, json={"cart": [{"key": "pr-1", "title": "x" * 3000}]})
+    assert big.status_code == 422
+    fav = client.put("/api/v1/shop/me", headers=headers, json={"favorites": ["x" * 41]})
+    assert fav.status_code == 422
+    half = client.post("/api/v1/shop/orders", headers=headers, json={
+        "items": [{"key": "s1-u", "qty": 1.5}], "delivery_method": "pickup", "contact_phone": "5512345678"})
+    assert half.status_code == 422
+
+
+def test_webhook_ignores_non_numeric_payment_ids(monkeypatch):
+    called = []
+    monkeypatch.setattr("pharmatrack.api.routes.shop.get_payment", lambda pid: called.append(pid))
+    monkeypatch.setattr("pharmatrack.api.routes.shop.valid_signature", lambda *a: True)
+    res = client.post("/api/v1/shop/payments/webhook", json={"data": {"id": "../../users/me"}})
+    assert res.status_code == 200 and called == []
+    client.post("/api/v1/shop/payments/webhook", json={"data": {"id": "123456"}})
+    assert called == ["123456"]
+
+
+def test_schema_bounds(auth_headers):
+    long_name = client.post("/api/v1/ingredients", json={"name": "ibuprofeno"}, headers=auth_headers).json()
+    res = client.put(f"/api/v1/ingredients/{long_name['id']}", json={"name": "x" * 251}, headers=auth_headers)
+    assert res.status_code == 422
+    many = client.request("DELETE", "/api/v1/products/bulk", json={"ids": list(range(1, 502))},
+                          headers=auth_headers)
+    assert many.status_code == 422
+
+
+def test_seed_roles_keeps_revocations(db_session, make_permission):
+    from pharmatrack.models.roles.orm import Role
+    from pharmatrack.seeds.seed_roles import seed_roles
+
+    keep, revoked = make_permission("cosa.leer"), make_permission("cosa.borrar")
+    admin = Role(name="admin")
+    admin.permissions.append(keep)
+    db_session.add(admin)
+    db_session.commit()
+    seed_roles(db_session)  # arranque sin permisos nuevos: no le regresa «cosa.borrar»
+    assert revoked not in admin.permissions
+    seed_roles(db_session, {"cosa.borrar"})  # permiso nuevo de un módulo nuevo: sí
+    assert revoked in admin.permissions
+
+
+def test_provisional_hides_sales_without_sales_read(db_session, make_permission, test_product_category):
+    from pharmatrack.models.products.orm import Product
+
+    headers, _, _ = _limited_headers(db_session, make_permission, ["products.read"])
+    db_session.add(Product(title="Provisional X", slug="provisional-x", sku="PROVX", price_retail=10,
+                           price_cost=5, provisional=True, is_active=True, is_unit_sale=True,
+                           unit_name="pieza", product_category_id=test_product_category.id))
+    db_session.commit()
+    rows = client.get("/api/v1/products/provisional", headers=headers).json()
+    assert rows and rows[0]["units_sold"] is None and rows[0]["amount"] is None
+
+
+def test_image_cache_off_without_cache_dir(monkeypatch):
+    from pharmatrack.config import settings
+
+    monkeypatch.setattr(settings, "image_cache_dir", "")
+    url = "https%3A%2F%2Fres.cloudinary.com%2Fotra-cuenta%2Fimage%2Fupload%2Fx.jpg"
+    res = client.get(f"/api/v1/image-cache?u={url}", follow_redirects=False)
+    assert res.status_code == 404

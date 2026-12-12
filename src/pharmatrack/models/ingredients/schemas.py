@@ -58,8 +58,9 @@ class IngredientCreate(IngredientBase):
 # 🟡 Update
 # =========================================================
 class IngredientUpdate(BaseModel):
-    name: Optional[str] = Field(None, max_length=255)
-    description: Optional[str] = None
+    # Mismos topes que al crear: si no, la respuesta no podía serializarlos
+    name: Optional[str] = Field(None, min_length=1, max_length=250)
+    description: Optional[IngredientDescriptionStr] = None
     slug: Optional[str] = Field(None, exclude=True)
 
     @field_validator("name")
