@@ -16,7 +16,7 @@ API REST para gestión de inventario y ventas de una farmacia, desarrollada con 
 - **Pydantic v2** — validación de datos
 - **pydantic-settings** — gestión de variables de entorno
 - **Poetry** — gestión de dependencias
-- **JWT (python-jose)** — autenticación
+- **JWT (PyJWT)** — autenticación
 - **Passlib + Bcrypt** — hashing de contraseñas
 - **Uvicorn** — servidor ASGI
 - **SlowAPI** — rate limiting

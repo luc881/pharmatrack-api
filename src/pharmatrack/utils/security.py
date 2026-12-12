@@ -14,7 +14,8 @@ from fastapi.security import (
     OAuth2PasswordBearer,
 )
 from datetime import timedelta, datetime, timezone
-from jose import jwt, JWTError
+import jwt
+from jwt import InvalidTokenError as JWTError
 import hashlib
 import secrets
 from pharmatrack.config import settings

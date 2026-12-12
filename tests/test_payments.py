@@ -245,11 +245,11 @@ def test_double_payment_keeps_first_and_logs(order_with_pickup, monkeypatch):
     headers, order = order_with_pickup
     monkeypatch.setattr("pharmatrack.api.routes.shop.get_payment",
                         lambda _id: _approved(order))
-    client.post("/api/v1/shop/payments/webhook", json={"data": {"id": "aaa1"}})
-    client.post("/api/v1/shop/payments/webhook", json={"data": {"id": "bbb2"}})
+    client.post("/api/v1/shop/payments/webhook", json={"data": {"id": "1001"}})
+    client.post("/api/v1/shop/payments/webhook", json={"data": {"id": "1002"}})
 
     mine = client.get("/api/v1/shop/orders", headers=headers).json()[0]
-    assert mine["payment_id"] == "aaa1"  # el segundo NO lo pisa
+    assert mine["payment_id"] == "1001"  # el segundo NO lo pisa
 
 
 def test_admin_cannot_mark_paid_without_a_real_payment(order_with_pickup, auth_headers):
@@ -264,7 +264,7 @@ def test_admin_can_move_a_truly_paid_order(order_with_pickup, auth_headers, monk
     headers, order = order_with_pickup
     monkeypatch.setattr("pharmatrack.api.routes.shop.get_payment",
                         lambda _id: _approved(order))
-    client.post("/api/v1/shop/payments/webhook", json={"data": {"id": "ccc3"}})
+    client.post("/api/v1/shop/payments/webhook", json={"data": {"id": "1003"}})
 
     # pagado -> confirmado (y de vuelta a paid, ahora sí con pago real)
     assert client.put(f"/api/v1/orders/{order['id']}", headers=auth_headers,

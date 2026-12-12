@@ -1,6 +1,7 @@
 import hmac
 
-from jose import jwt, JWTError
+import jwt
+from jwt import InvalidTokenError as JWTError
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from starlette.requests import Request
