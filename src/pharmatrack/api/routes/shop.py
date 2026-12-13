@@ -210,10 +210,11 @@ def _resolve_product(db, product_id: int) -> dict:
 
 def _listing_animals(db, species_id: int, morph_id: Optional[int]):
     """Ejemplares disponibles del listado, igual que agrupa el sitio:
-    por morph, o los que no tienen morph cuando el listado es de especie."""
+    por morph, o los que no tienen morph cuando el listado es de especie.
+    Solo los marcados para la tienda (los demás ni se piden ni dan precio)."""
     query = db.query(Animal).filter(
         Animal.species_id == species_id, Animal.status == "available",
-        Animal.purpose == "sale", not_emptied(),
+        Animal.purpose == "sale", Animal.show_public.is_(True), not_emptied(),
     )
     if morph_id is not None:
         return query.join(animal_has_morphs).filter(

@@ -91,7 +91,7 @@ def _validate_stock(species: Species, stock: int):
 # =========================================================
 def _animals_query(db, species_id=None, genus_id=None, group_id=None,
                    animal_status=None, exclude_group_ids=None,
-                   exclude_hidden_taxa=False, purpose=None):
+                   purpose=None):
     query = _query_with_relations(db)
     if species_id is not None:
         query = query.filter(Animal.species_id == species_id)
@@ -111,23 +111,6 @@ def _animals_query(db, species_id=None, genus_id=None, group_id=None,
         hidden_genus_ids = db.query(Genus.id).filter(Genus.group_id.in_(exclude_group_ids))
         hidden_species_ids = db.query(Species.id).filter(Species.genus_id.in_(hidden_genus_ids))
         query = query.filter(~Animal.species_id.in_(hidden_species_ids))
-    # Opt-in a proposito: esta query la comparten el listado admin y el publico.
-    # Si el filtro se aplicara siempre, una especie oculta desapareceria tambien
-    # del dashboard y nadie podria volver a publicarla.
-    if exclude_hidden_taxa:
-        from sqlalchemy import and_, or_
-        # La nominal y cada variedad se muestran por separado: un ejemplar sin
-        # morph depende del switch de su especie; uno con morph, solo de sus
-        # morphs (si CUALQUIERA esta oculto se esconde: sigue llevandolo, asi
-        # que su ficha lo mostraria). Ocultar la nominal no esconde Glacier.
-        visible_species = db.query(Species.id).filter(Species.show_public.is_(True))
-        query = query.filter(
-            Animal.show_public.is_(True),
-            or_(
-                and_(~Animal.morphs.any(), Animal.species_id.in_(visible_species)),
-                and_(Animal.morphs.any(), ~Animal.morphs.any(Morph.show_public.is_(False))),
-            ),
-        )
     if animal_status is not None:
         query = query.filter(Animal.status == animal_status.value)
     if purpose is not None:

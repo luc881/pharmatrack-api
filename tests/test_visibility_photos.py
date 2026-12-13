@@ -24,16 +24,16 @@ def _ids(url=PUBLIC):
 # =========================================================
 # Nominal y variedades, independientes
 # =========================================================
-def test_hiding_the_nominal_keeps_its_varieties(auth_headers):
+def test_hiding_the_nominal_card_keeps_marked_animals(auth_headers):
     *_, sp, glacier = _make_taxonomy(auth_headers, morph_name="Glacier")
     nominal = _create_animal(auth_headers, sp["id"])
     variety = _create_animal(auth_headers, sp["id"], morph_ids=[glacier["id"]])
 
     species_put(f"/{sp['id']}", json={"show_public": False}, headers=auth_headers)
 
-    assert _ids() == {variety["id"]}
-    assert client.get(f"{PUBLIC}/{variety['id']}").status_code == status.HTTP_200_OK
-    assert client.get(f"{PUBLIC}/{nominal['id']}").status_code == status.HTTP_404_NOT_FOUND
+    # los ejemplares marcados siguen: el switch de la especie es solo su tarjeta
+    assert _ids() == {nominal["id"], variety["id"]}
+    assert client.get(f"{PUBLIC}/{nominal['id']}").status_code == status.HTTP_200_OK
 
     # la especie sigue en el catálogo (su variedad la necesita), marcada sin nominal
     species = client.get(PUBLIC_SPECIES).json()
@@ -48,12 +48,12 @@ def test_species_with_nothing_visible_leaves_the_catalog(auth_headers):
     assert client.get(PUBLIC_SPECIES).json() == []
 
 
-def test_hiding_a_variety_keeps_the_nominal(auth_headers):
+def test_hiding_a_variety_card_keeps_marked_animals(auth_headers):
     *_, sp, glacier = _make_taxonomy(auth_headers, morph_name="Glacier")
     nominal = _create_animal(auth_headers, sp["id"])
-    _create_animal(auth_headers, sp["id"], morph_ids=[glacier["id"]])
+    variety = _create_animal(auth_headers, sp["id"], morph_ids=[glacier["id"]])
     client.put(f"/api/v1/morphs/{glacier['id']}", json={"show_public": False}, headers=auth_headers)
-    assert _ids() == {nominal["id"]}
+    assert _ids() == {nominal["id"], variety["id"]}
 
 
 # =========================================================

@@ -51,16 +51,14 @@ def public_list_animals(
 ):
     # ponytail: reutiliza el armado de query interno; response_model recorta lo
     # privado y exclude_group_ids esconde los grupos marcados como no publicos.
-    # Opt-in a proposito (mismo patron que exclude_hidden_taxa en animals.py):
-    # sin el parametro nada cambia, asi que el sitio puede pedirlo cuando este
-    # listo sin que el backend rompa a nadie mas mientras tanto.
+    # Lo que se anuncia lo decide el switch del ejemplar (y su grupo): los de
+    # especie y variedad solo anuncian su tarjeta cuando no hay ejemplares.
     query = _animals_query(
         db, species_id=species_id, genus_id=genus_id, group_id=group_id,
         animal_status=None if include_unavailable else AnimalStatusEnum.AVAILABLE,
         exclude_group_ids=hidden_group_ids(db),
-        exclude_hidden_taxa=True,
-    ).filter(Animal.status.notin_(HIDDEN_STATUSES), Animal.purpose == "sale",
-             not_emptied())
+    ).filter(Animal.show_public.is_(True), Animal.status.notin_(HIDDEN_STATUSES),
+             Animal.purpose == "sale", not_emptied())
     return paginate(query, pagination)
 
 
@@ -82,10 +80,5 @@ def public_get_animal(animal_id: int, db: db_dependency):
     # (reservados y vendidos responden, para que un link compartido diga "ya no
     # disponible" en vez de 404).
     if not animal.show_public:
-        raise HTTPException(status_code=404, detail="Animal not found.")
-    # la nominal depende de su especie; una variedad, solo de sus morphs
-    if not animal.morphs and animal.species and not animal.species.show_public:
-        raise HTTPException(status_code=404, detail="Animal not found.")
-    if any(not m.show_public for m in (animal.morphs or [])):
         raise HTTPException(status_code=404, detail="Animal not found.")
     return animal

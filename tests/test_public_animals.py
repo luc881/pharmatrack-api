@@ -68,13 +68,12 @@ def test_public_list_include_unavailable_shows_sold_with_status(auth_headers, db
     assert row["status"] == "sold"
 
 
-def test_public_list_include_unavailable_no_salta_especie_oculta(auth_headers, db_session):
-    """El parametro relaja disponibilidad, no privacidad: una especie oculta
-    sigue sin aparecer aunque el ejemplar este vendido y se pida include_unavailable."""
+def test_public_list_include_unavailable_no_salta_el_switch_del_ejemplar(auth_headers, db_session):
+    """El parametro relaja disponibilidad, no privacidad: un ejemplar apagado
+    sigue sin aparecer aunque este vendido y se pida include_unavailable."""
     _, _, _, sp, _ = _make_taxonomy(auth_headers)
-    animal = _create_animal(auth_headers, sp["id"])
+    animal = _create_animal(auth_headers, sp["id"], show_public=False)
     _mark_sold(db_session, animal["id"])
-    species_put(f"/{sp['id']}", json={"show_public": False}, headers=auth_headers)
 
     data = client.get("/api/v1/public/animals", params={"include_unavailable": "true"}).json()["data"]
     assert all(a["id"] != animal["id"] for a in data)
@@ -169,62 +168,28 @@ def test_show_public_es_administrativo_y_default_true(auth_headers):
     assert "show_public" not in row["species"]
 
 
-def test_especie_oculta_desaparece_del_listado_publico(auth_headers):
+def test_un_ejemplar_marcado_se_ve_aunque_su_especie_y_variedad_esten_apagadas(auth_headers):
+    """Regla: lo decide el switch del ejemplar (y su grupo). Los de especie y
+    variedad solo anuncian la tarjeta cuando no hay ejemplares."""
+    _, _, _, sp, morph = _make_taxonomy(auth_headers)
+    nominal = _create_animal(auth_headers, sp["id"])
+    variety = _create_animal(auth_headers, sp["id"], morph_ids=[morph["id"]])
+    species_put(f"/{sp['id']}", json={"show_public": False}, headers=auth_headers)
+    morphs_put(f"/{morph['id']}", json={"show_public": False}, headers=auth_headers)
+
+    ids = {a["id"] for a in client.get("/api/v1/public/animals").json()["data"]}
+    assert {nominal["id"], variety["id"]} <= ids
+    for animal in (nominal, variety):
+        assert client.get(f"/api/v1/public/animals/{animal['id']}").status_code == status.HTTP_200_OK
+
+
+def test_el_switch_del_ejemplar_lo_esconde_del_listado_y_del_enlace(auth_headers):
     _, _, _, sp, _ = _make_taxonomy(auth_headers)
     animal = _create_animal(auth_headers, sp["id"])
+    animals_put(f"/{animal['id']}", json={"show_public": False}, headers=auth_headers)
 
-    assert any(a["id"] == animal["id"] for a in client.get("/api/v1/public/animals").json()["data"])
-
-    species_put(f"/{sp['id']}", json={"show_public": False}, headers=auth_headers)
-
-    data = client.get("/api/v1/public/animals").json()["data"]
-    assert not any(a["id"] == animal["id"] for a in data)
-
-
-def test_morph_oculto_desaparece_del_listado_publico(auth_headers):
-    _, _, _, sp, morph = _make_taxonomy(auth_headers)
-    animal = _create_animal(auth_headers, sp["id"], morph_ids=[morph["id"]])
-
-    assert any(a["id"] == animal["id"] for a in client.get("/api/v1/public/animals").json()["data"])
-
-    morphs_put(f"/{morph['id']}", json={"show_public": False}, headers=auth_headers)
-
-    data = client.get("/api/v1/public/animals").json()["data"]
-    assert not any(a["id"] == animal["id"] for a in data)
-
-
-def test_un_morph_oculto_esconde_el_ejemplar_aunque_el_otro_sea_visible(auth_headers):
-    """Decision del spec: si un ejemplar lleva un morph oculto, sigue llevandolo,
-    asi que desaparece incluso de la tarjeta del morph visible. Esconder de mas
-    es correcto; esconder de menos deja fugas en la ficha."""
-    _, _, _, sp, morph_a = _make_taxonomy(auth_headers)
-    morph_b = morphs_post(json={"species_id": sp["id"], "name": "Rubber Ducky"},
-                          headers=auth_headers).json()
-    # combinar dos morphs es de especies de genes (las de nombre llevan uno)
-    species_put(f"/{sp['id']}", json={"variety_mode": "genes"}, headers=auth_headers)
-    animal = _create_animal(auth_headers, sp["id"], morph_ids=[morph_a["id"], morph_b["id"]])
-
-    morphs_put(f"/{morph_a['id']}", json={"show_public": False}, headers=auth_headers)
-
-    data = client.get("/api/v1/public/animals").json()["data"]
-    assert not any(a["id"] == animal["id"] for a in data), \
-        "un ejemplar con un morph oculto no debe aparecer, ni por su otro morph"
-
-
-def test_enlace_directo_respeta_las_banderas(auth_headers):
-    """Sin esto hay fuga: el listado esconde pero la URL directa sigue sirviendo."""
-    _, _, _, sp, morph = _make_taxonomy(auth_headers)
-    a1 = _create_animal(auth_headers, sp["id"])
-    a2 = _create_animal(auth_headers, sp["id"], morph_ids=[morph["id"]])
-
-    assert client.get(f"/api/v1/public/animals/{a1['id']}").status_code == status.HTTP_200_OK
-
-    species_put(f"/{sp['id']}", json={"show_public": False}, headers=auth_headers)
-    assert client.get(f"/api/v1/public/animals/{a1['id']}").status_code == status.HTTP_404_NOT_FOUND
-
-    species_put(f"/{sp['id']}", json={"show_public": True}, headers=auth_headers)
-    morphs_put(f"/{morph['id']}", json={"show_public": False}, headers=auth_headers)
-    assert client.get(f"/api/v1/public/animals/{a2['id']}").status_code == status.HTTP_404_NOT_FOUND
+    assert all(a["id"] != animal["id"] for a in client.get("/api/v1/public/animals").json()["data"])
+    assert client.get(f"/api/v1/public/animals/{animal['id']}").status_code == status.HTTP_404_NOT_FOUND
 
 
 def test_el_listado_admin_sigue_viendo_lo_oculto(auth_headers):

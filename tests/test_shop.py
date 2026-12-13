@@ -143,6 +143,22 @@ def test_cannot_order_from_a_hidden_group(fake_google, auth_headers):
     assert res.status_code == 409, res.text
 
 
+def test_only_animals_shown_in_the_shop_can_be_ordered(fake_google, auth_headers):
+    """Lo que no está marcado para la tienda no se pide ni pone el precio."""
+    _group, _sub, _genus, sp, morph = _make_taxonomy(auth_headers)
+    _create_animal(auth_headers, sp["id"], morph_ids=[morph["id"]], price=300.0, show_public=False)
+    headers = _sign_in()
+    res = client.post("/api/v1/shop/orders", headers=headers,
+                      json={"items": [{"key": f"m{morph['id']}-u", "qty": 1}]})
+    assert res.status_code == 409, res.text
+
+    _create_animal(auth_headers, sp["id"], morph_ids=[morph["id"]], price=500.0)
+    res = client.post("/api/v1/shop/orders", headers=headers,
+                      json={"items": [{"key": f"m{morph['id']}-u", "qty": 1}]})
+    assert res.status_code == 201, res.text
+    assert float(res.json()["items"][0]["unit_price"]) == 500.0
+
+
 def test_unknown_item_key_is_rejected(fake_google):
     headers = _sign_in()
     res = client.post("/api/v1/shop/orders", headers=headers,
