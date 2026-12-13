@@ -107,6 +107,8 @@ Taxonomy: `animal_groups (recursive parent_id tree, e.g. Arácnidos → Tarántu
 
 Site visibility: an animal for sale appears in the shop (`/public/animals`, its detail, and orders/prices in `shop.py`) when **its own** `show_public` is true and its root group is not hidden — nothing else. Catalog cards come only from those animals (a sold-out card stays as «Agotado» through its sold ones). `species.show_public` / `morph.show_public` are no longer used (the dashboard doesn't show them; the columns remain); `/public/species` returns every species outside hidden groups with all its morphs, for the care-sheet pages.
 
+Shop closing mode: site setting `checkout_mode` (`settings/site`, default `"whatsapp"`). With `whatsapp`, `POST /shop/orders/{id}/checkout` returns 409, `/shop/cart/validate` returns `max_qty: null`, and the public animal `stock` is null (the site only shows available / sold out). With `online`, Mercado Pago opens for pickup orders and exact stock is published. `shipping_enabled` (same settings) turns shipping off in the API and across the site.
+
 ### Seeds (run at startup)
 
 `main.py` lifespan calls `seeds/init_db.py` on every startup. Seeders are idempotent (they skip records that already exist). They populate permissions, roles, a superuser, branches, and a full product catalog. Existing roles only receive permissions created in this same startup (`seed_permissions` returns them), so a permission removed from a role through the API stays removed. The superuser is created only when no active user has the `admin` role; a generated password (no `SUPERUSER_PASSWORD`) is printed once to the log.

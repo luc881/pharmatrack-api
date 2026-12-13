@@ -2,12 +2,12 @@
 import pytest
 
 from .utils import client
-from .test_shop import fake_google, _sign_in  # noqa: F401
+from .test_shop import fake_google, online_payments, _sign_in  # noqa: F401
 from .test_animals import _make_taxonomy, _create_animal
 
 
 @pytest.fixture
-def order_with_pickup(fake_google, auth_headers):  # noqa: F811
+def order_with_pickup(fake_google, online_payments, auth_headers):  # noqa: F811
     _group, _sub, _genus, sp, _morph = _make_taxonomy(auth_headers)
     _create_animal(auth_headers, sp["id"], price=250.0)
     headers = _sign_in()
@@ -41,7 +41,7 @@ def test_checkout_returns_payment_url(order_with_pickup, monkeypatch):
     assert res.json()["payment_url"] == "https://mp.test/pagar"
 
 
-def test_shipping_orders_cannot_pay_online(fake_google, auth_headers):  # noqa: F811
+def test_shipping_orders_cannot_pay_online(fake_google, online_payments, auth_headers):  # noqa: F811
     _group, _sub, _genus, sp, _morph = _make_taxonomy(auth_headers)
     _create_animal(auth_headers, sp["id"], price=250.0)
     headers = _sign_in()

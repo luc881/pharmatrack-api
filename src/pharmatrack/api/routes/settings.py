@@ -205,6 +205,10 @@ SITE_DEFAULTS = {
     # Apagado: el sitio solo ofrece entrega personal en CDMX y la API rechaza
     # pedidos con envio (ver create_order en routes/shop.py)
     "shipping_enabled": True,
+    # Cómo se cierran los pedidos de la tienda: "whatsapp" (sin cobro en el
+    # sitio ni existencias exactas publicadas) u "online" (Mercado Pago para
+    # entrega en CDMX; el sitio muestra y limita por existencias)
+    "checkout_mode": "whatsapp",
     "media": SITE_MEDIA_DEFAULTS,
     "ticker": SITE_TICKER_DEFAULTS,
 }
@@ -237,6 +241,7 @@ class SiteSettings(BaseModel):
     # asi que tocar un ajuste reseteaba los demas.
     show_category_browse: Optional[bool] = None
     shipping_enabled: Optional[bool] = None
+    checkout_mode: Optional[Literal["whatsapp", "online"]] = None
     media: Optional[SiteMedia] = None
     # hasta 8 frases de 80 caracteres; las vacias se descartan al guardar
     ticker: Optional[list[Annotated[str, Field(max_length=80)]]] = Field(None, max_length=8)

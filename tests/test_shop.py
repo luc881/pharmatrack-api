@@ -24,6 +24,13 @@ def fake_google(monkeypatch):
     monkeypatch.setattr("pharmatrack.api.routes.shop.verify_google_id_token", _verify)
 
 
+@pytest.fixture
+def online_payments(auth_headers):
+    """Pago en línea prendido (de inicio los pedidos se cierran por WhatsApp)."""
+    res = client.put("/api/v1/settings/site", json={"checkout_mode": "online"}, headers=auth_headers)
+    assert res.status_code == 200, res.text
+
+
 def _sign_in() -> dict:
     res = client.post("/api/v1/shop/auth/google", json={"id_token": "ok"})
     assert res.status_code == 200, res.text
@@ -357,7 +364,7 @@ def test_shipping_can_be_turned_off(fake_google, auth_headers):
 # =========================================================
 # Stock: barrera dura solo al pagar (checkout) + validación del carrito
 # =========================================================
-def test_checkout_blocked_when_over_stock(fake_google, auth_headers):
+def test_checkout_blocked_when_over_stock(fake_google, online_payments, auth_headers):
     _g, _s, _ge, sp, _m = _make_taxonomy(auth_headers)
     _create_animal(auth_headers, sp["id"], price=250.0)  # 1 disponible
     headers = _sign_in()
@@ -371,7 +378,7 @@ def test_checkout_blocked_when_over_stock(fake_google, auth_headers):
     assert "Solo quedan 1" in res.json()["detail"]
 
 
-def test_confirmed_order_reserves_stock_from_checkout(fake_google, auth_headers):
+def test_confirmed_order_reserves_stock_from_checkout(fake_google, online_payments, auth_headers):
     _g, _s, _ge, sp, _m = _make_taxonomy(auth_headers)
     _create_animal(auth_headers, sp["id"], price=250.0)
     _create_animal(auth_headers, sp["id"], price=250.0)  # 2 disponibles
@@ -392,7 +399,7 @@ def test_confirmed_order_reserves_stock_from_checkout(fake_google, auth_headers)
     assert "ya no está disponible" in res.json()["detail"]
 
 
-def test_validate_cart_reports_availability(fake_google, auth_headers):
+def test_validate_cart_reports_availability(fake_google, online_payments, auth_headers):
     _g, _s, _ge, sp, morph = _make_taxonomy(auth_headers)
     _create_animal(auth_headers, sp["id"], morph_ids=[morph["id"]], price=250.0)  # 1
 
@@ -407,7 +414,7 @@ def test_validate_cart_reports_availability(fake_google, auth_headers):
     assert items["pr-999999"]["available"] is False
 
 
-def test_checkout_hold_reserves_then_expires(fake_google, auth_headers, db_session, monkeypatch):
+def test_checkout_hold_reserves_then_expires(fake_google, online_payments, auth_headers, db_session, monkeypatch):
     from datetime import datetime, timezone, timedelta
     from pharmatrack.models.customers.orm import Order
     from pharmatrack.api.routes.shop import CHECKOUT_HOLD_MINUTES
@@ -441,6 +448,42 @@ def test_checkout_hold_reserves_then_expires(fake_google, auth_headers, db_sessi
     db_session.commit()
     freed = client.post(f"/api/v1/shop/orders/{b['id']}/checkout", headers=headers)
     assert freed.status_code == 200, freed.text
+
+
+def test_solo_whatsapp_no_abre_cobros(fake_google, auth_headers):
+    """De inicio los pedidos se cierran por WhatsApp: el API no abre pagos."""
+    _g, _s, _ge, sp, _m = _make_taxonomy(auth_headers)
+    _create_animal(auth_headers, sp["id"], price=250.0)
+    headers = _sign_in()
+    order = client.post("/api/v1/shop/orders", headers=headers,
+                        json={"items": [{"key": f"s{sp['id']}-u", "qty": 1}],
+                              "delivery_method": "pickup", "contact_phone": "5512345678"})
+    assert order.status_code == 201, order.text  # el pedido sí se guarda
+    res = client.post(f"/api/v1/shop/orders/{order.json()['id']}/checkout", headers=headers)
+    assert res.status_code == 409, res.text
+    assert "WhatsApp" in res.json()["detail"]
+
+
+def test_solo_whatsapp_el_carrito_no_limita_cantidades(auth_headers):
+    _g, _s, _ge, sp, morph = _make_taxonomy(auth_headers)
+    _create_animal(auth_headers, sp["id"], morph_ids=[morph["id"]], price=250.0)  # 1
+    res = client.post("/api/v1/shop/cart/validate", json={"items": [{"key": f"m{morph['id']}-u", "qty": 5}]})
+    item = res.json()["items"][0]
+    assert item["available"] is True
+    assert item["max_qty"] is None
+
+
+def test_las_existencias_solo_se_publican_con_pago_en_linea(auth_headers):
+    _g, _s, _ge, sp, _m = _make_taxonomy(auth_headers)
+    animal = _create_animal(auth_headers, sp["id"], price=250.0)
+
+    listed = client.get("/api/v1/public/animals").json()["data"][0]
+    assert listed["stock"] is None
+    assert client.get(f"/api/v1/public/animals/{animal['id']}").json()["stock"] is None
+
+    client.put("/api/v1/settings/site", json={"checkout_mode": "online"}, headers=auth_headers)
+    assert client.get("/api/v1/public/animals").json()["data"][0]["stock"] == 1
+    assert client.get(f"/api/v1/public/animals/{animal['id']}").json()["stock"] == 1
 
 
 # =========================================================

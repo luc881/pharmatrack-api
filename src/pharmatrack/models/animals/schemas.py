@@ -430,6 +430,9 @@ class PublicAnimalResponse(BaseModel):
     species: Optional[SpeciesResponse] = None
     morphs: List[MorphResponse] = Field(default_factory=list)
     photos: List[str] = Field(default_factory=list)
+    # Unidades en existencia: solo se publican con pago en línea (ver
+    # public_animals._stock_shown); con cierre por WhatsApp va null
+    stock: Optional[int] = None
 
     @field_validator("photos", mode="before")
     @classmethod

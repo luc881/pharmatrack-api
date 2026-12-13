@@ -170,3 +170,11 @@ def test_ticker_rechaza_frases_largas_o_demasiadas(auth_headers):
                       headers=auth_headers).status_code == 422
     assert client.put("/api/v1/settings/site", json={"ticker": ["frase"] * 9},
                       headers=auth_headers).status_code == 422
+
+
+def test_cierre_de_pedidos_es_por_whatsapp_hasta_prender_el_pago(auth_headers):
+    assert client.get("/api/v1/settings/site").json()["checkout_mode"] == "whatsapp"
+    res = client.put("/api/v1/settings/site", json={"checkout_mode": "online"}, headers=auth_headers)
+    assert res.json()["checkout_mode"] == "online"
+    assert client.put("/api/v1/settings/site", json={"checkout_mode": "tarjeta"},
+                      headers=auth_headers).status_code == 422

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from pharmatrack.utils.security import hash_token
 
 from .utils import client
-from .test_shop import fake_google  # noqa: F401  (fixture)
+from .test_shop import fake_google, online_payments  # noqa: F401  (fixtures)
 
 
 def test_sale_cannot_be_completed_via_put(auth_headers, test_sale):
@@ -259,7 +259,7 @@ def test_deleted_customer_token_is_rejected(fake_google):
     assert client.get("/api/v1/shop/orders", headers=headers).status_code == 401
 
 
-def test_checkout_hold_is_not_renewed(fake_google, auth_headers, db_session, monkeypatch):
+def test_checkout_hold_is_not_renewed(fake_google, online_payments, auth_headers, db_session, monkeypatch):
     from pharmatrack.models.customers.orm import Order
     from .test_animals import _make_taxonomy, _create_animal
     from .test_shop import _sign_in

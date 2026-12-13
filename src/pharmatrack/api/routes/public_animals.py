@@ -15,6 +15,7 @@ from ...models.animals.orm import Animal, AnimalGroup
 from ...models.animals.schemas import PublicAnimalResponse, AnimalGroupResponse
 from .animals import _animals_query, _query_with_relations
 from .animal_taxonomy import hidden_group_ids
+from .settings import get_site_settings
 from pharmatrack.types.animals import AnimalStatusEnum
 from pharmatrack.utils.animal_records import not_emptied
 from pharmatrack.utils.pagination import paginate, PaginationParams, PaginatedResponse
@@ -59,7 +60,23 @@ def public_list_animals(
         exclude_group_ids=hidden_group_ids(db),
     ).filter(Animal.show_public.is_(True), Animal.status.notin_(HIDDEN_STATUSES),
              Animal.purpose == "sale", not_emptied())
-    return paginate(query, pagination)
+    page = paginate(query, pagination)
+    show_stock = _stock_shown(db)
+    page["data"] = [_public(a, show_stock) for a in page["data"]]
+    return page
+
+
+def _stock_shown(db) -> bool:
+    """Las existencias exactas solo se publican con pago en línea; con cierre
+    por WhatsApp el sitio solo dice disponible / agotado."""
+    return get_site_settings(db)["checkout_mode"] == "online"
+
+
+def _public(animal: Animal, show_stock: bool) -> PublicAnimalResponse:
+    out = PublicAnimalResponse.model_validate(animal)
+    if not show_stock:
+        out.stock = None
+    return out
 
 
 @router.get("/{animal_id}", response_model=PublicAnimalResponse,
@@ -81,4 +98,4 @@ def public_get_animal(animal_id: int, db: db_dependency):
     # disponible" en vez de 404).
     if not animal.show_public:
         raise HTTPException(status_code=404, detail="Animal not found.")
-    return animal
+    return _public(animal, _stock_shown(db))

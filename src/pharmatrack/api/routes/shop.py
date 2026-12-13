@@ -387,6 +387,8 @@ def check_stock(db, lines, exclude_order_id: Optional[int] = None) -> None:
              summary="Public: revisar disponibilidad y precios del carrito")
 @limiter.limit("30/minute", key_func=shop_client_ip)
 def validate_cart(request: Request, body: CartValidate, db: db_dependency):
+    # Con cierre por WhatsApp no hay tope: la cantidad se acuerda en el chat
+    limit = get_site_settings(db)["checkout_mode"] == "online"
     out = []
     for line in body.items:
         try:
@@ -396,7 +398,7 @@ def validate_cart(request: Request, body: CartValidate, db: db_dependency):
             continue
         pool = _pool_of(db, line.key)
         max_qty = None
-        if pool is not None:
+        if limit and pool is not None:
             species_id, morph_id, per = pool
             max_qty = max(_available_units(db, species_id, morph_id) // per, 0)
         out.append({
@@ -591,6 +593,9 @@ def start_checkout(request: Request, order_id: int, db: db_dependency,
     ).first()
     if order is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found.")
+    if get_site_settings(db)["checkout_mode"] != "online":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="Por ahora los pedidos se cierran por WhatsApp: no hay pago en línea.")
     if order.status != "pending":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                             detail="Este pedido ya no está pendiente de pago.")
