@@ -166,8 +166,8 @@ def delete_me(request: Request, db: db_dependency, token_data: customer_dependen
             order.status = "cancelled"
         order.contact_name = order.contact_phone = order.address = order.notes = None
         # La IP de las últimas 24 h se queda (ya sin dueño): sostiene el tope
-        # por red, que si no se reiniciaba borrando la cuenta.
-        # ponytail: no se borra después; un cron si hiciera falta purgarla.
+        # por red, que si no se reiniciaba borrando la cuenta. A los 7 días la
+        # borra _expire_stale_orders.
         if order.created_at < day_ago:
             order.client_ip = None
     for field in PERSONAL_FIELDS:
@@ -458,6 +458,9 @@ MAX_ORDERS_PER_DAY_PER_IP = 20
 PENDING_EXPIRE_DAYS = 14
 
 
+IP_KEEP_DAYS = 7
+
+
 def _expire_stale_orders(db, customer_id: int) -> None:
     """Sin cron: se revisa cuando el cliente abre sus pedidos o hace otro."""
     expired = (
@@ -466,8 +469,17 @@ def _expire_stale_orders(db, customer_id: int) -> None:
                 Order.created_at < _now() - timedelta(days=PENDING_EXPIRE_DAYS))
         .update({"status": "cancelled"}, synchronize_session=False)
     )
-    if expired:
+    # La IP solo sostiene el tope por red de 24 h: a los 7 días se borra de
+    # todos los pedidos (lo promete el aviso de privacidad)
+    purged = (
+        db.query(Order)
+        .filter(Order.client_ip.isnot(None),
+                Order.created_at < _now() - timedelta(days=IP_KEEP_DAYS))
+        .update({"client_ip": None}, synchronize_session=False)
+    )
+    if expired or purged:
         db.commit()
+    if expired:
         logger.info("Cliente %s: %s pedido(s) pendiente(s) caducaron", customer_id, expired)
 
 

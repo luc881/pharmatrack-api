@@ -58,7 +58,7 @@ All endpoints are mounted under `/api/v1`. The `get_db` dependency (in `db/sessi
 - With `users.create`/`users.update` you can only assign a role whose permissions are a subset of yours, and you can't edit a user whose role has more (403).
 - Login also locks an account for 15 min after 10 failures (in-memory per worker, `_failed_logins` in `auth.py`); `forgot-password` sends at most 3 live links per account.
 - Customer (shop) tokens are checked against the DB in `decode_customer_token`: a deleted account's token gets 401 everywhere.
-- A blocked customer can't delete their own account (409): deleting and signing in with Google again would open a fresh, unblocked account. Deleting keeps `client_ip` on orders from the last 24 h so the per-network daily cap still holds.
+- A blocked customer can't delete their own account (409): deleting and signing in with Google again would open a fresh, unblocked account. Deleting keeps `client_ip` on orders from the last 24 h so the per-network daily cap still holds. `client_ip` is wiped from every order after 7 days (`IP_KEEP_DAYS`, run by `_expire_stale_orders`); the privacy notice promises it.
 - Access JWTs carry `sid` (first 16 chars of the stored refresh hash); `require_permission` rejects a token whose `sid` no longer matches `users.remember_token`, so logout, password change/reset or a new login elsewhere end it at once. Refresh does not rotate the refresh token.
 - Who did something always comes from the token, never the body: `user_id` sent to sales, purchases or refunds is overwritten with the caller's id.
 - Role-based checks read the role from the DB (e.g. checkout `unit_price`, admin only), not the `role` claim in the JWT.

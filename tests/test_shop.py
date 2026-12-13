@@ -616,6 +616,30 @@ def test_stale_pending_orders_expire(fake_google, auth_headers, db_session):
     assert client.get("/api/v1/shop/orders", headers=headers).json()[0]["status"] == "cancelled"
 
 
+def test_order_ips_are_purged_after_a_week(fake_google, auth_headers, db_session, monkeypatch):
+    """La IP solo sostiene el tope por red de 24 h: a los 7 días se borra (aviso de privacidad)."""
+    from datetime import datetime, timedelta
+    from pharmatrack.config import settings
+    from pharmatrack.models.customers.orm import Order
+    monkeypatch.setattr(settings, "shop_proxy_secret", "secreto-del-sitio")
+    _group, _sub, _genus, sp, _morph = _make_taxonomy(auth_headers)
+    _create_animal(auth_headers, sp["id"], price=250.0)
+    site = {"X-Client-IP": "203.0.113.9", "X-Proxy-Secret": "secreto-del-sitio"}
+    headers = _sign_in()
+    order = client.post("/api/v1/shop/orders", headers={**headers, **site}, json={
+        "items": [{"key": f"s{sp['id']}-u", "qty": 1}], "delivery_method": "pickup",
+        "contact_phone": "5512345678"}).json()
+    row = lambda: db_session.query(Order).filter(Order.id == order["id"]).one()  # noqa: E731
+    assert row().client_ip == "203.0.113.9"
+
+    db_session.query(Order).filter(Order.id == order["id"]).update(
+        {"created_at": datetime.utcnow() - timedelta(days=8)})
+    db_session.commit()
+    client.get("/api/v1/shop/orders", headers=headers)
+    db_session.expire_all()
+    assert row().client_ip is None
+
+
 def test_daily_cap_per_network_needs_the_site_secret(fake_google, auth_headers, monkeypatch):
     from pharmatrack.api.routes import shop
     from pharmatrack.config import settings
