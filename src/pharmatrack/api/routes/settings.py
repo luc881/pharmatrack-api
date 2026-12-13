@@ -209,6 +209,9 @@ SITE_DEFAULTS = {
     # sitio ni existencias exactas publicadas) u "online" (Mercado Pago para
     # entrega en CDMX; el sitio muestra y limita por existencias)
     "checkout_mode": "whatsapp",
+    # Campo «Código de promoción» en el carrito. Apagado: no hay códigos y un
+    # campo que nunca funciona manda a la gente a buscar uno que no existe
+    "promo_codes_enabled": False,
     "media": SITE_MEDIA_DEFAULTS,
     "ticker": SITE_TICKER_DEFAULTS,
 }
@@ -242,6 +245,7 @@ class SiteSettings(BaseModel):
     show_category_browse: Optional[bool] = None
     shipping_enabled: Optional[bool] = None
     checkout_mode: Optional[Literal["whatsapp", "online"]] = None
+    promo_codes_enabled: Optional[bool] = None
     media: Optional[SiteMedia] = None
     # hasta 8 frases de 80 caracteres; las vacias se descartan al guardar
     ticker: Optional[list[Annotated[str, Field(max_length=80)]]] = Field(None, max_length=8)

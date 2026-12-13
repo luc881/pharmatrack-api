@@ -178,3 +178,9 @@ def test_cierre_de_pedidos_es_por_whatsapp_hasta_prender_el_pago(auth_headers):
     assert res.json()["checkout_mode"] == "online"
     assert client.put("/api/v1/settings/site", json={"checkout_mode": "tarjeta"},
                       headers=auth_headers).status_code == 422
+
+
+def test_codigos_de_promocion_apagados_hasta_prenderlos(auth_headers):
+    assert client.get("/api/v1/settings/site").json()["promo_codes_enabled"] is False
+    res = client.put("/api/v1/settings/site", json={"promo_codes_enabled": True}, headers=auth_headers)
+    assert res.json()["promo_codes_enabled"] is True
