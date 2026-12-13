@@ -10,12 +10,11 @@ chocar. Los de granel se venden por peso (venta libre, se pesa y se
 cobra por gramo); los de pieza también van sin control de lotes hasta
 que se decida llevar stock.
 
-Idempotente: corre siempre; crea lo que falte y re-aplica categoría y
-visibilidad a los SKUs sembrados.
+Solo corre en una BD nueva (init_db): crea lo que falte y nunca toca lo
+que ya existe; la visibilidad la decide el admin.
 """
 from sqlalchemy.orm import Session
 
-from pharmatrack.models.products.orm import Product
 from pharmatrack.seeds.helpers.seeder_helpers import (
     get_or_create_category,
     get_or_create_product,
@@ -69,11 +68,5 @@ def seed_insumos(db: Session):
             show_online=True,
         )
         created += int(was_created)
-        # Re-aplicar categoría/visibilidad a filas sembradas con versiones previas
-        if not was_created:
-            db.query(Product).filter(Product.sku == sku).update(
-                {Product.product_category_id: category_id, Product.show_online: True},
-                synchronize_session=False,
-            )
     db.commit()
     print(f"   Insumos de la tienda: {created} creados, {len(INSUMOS) - created} ya existían")

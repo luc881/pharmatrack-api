@@ -112,7 +112,7 @@ Shop closing mode: site setting `checkout_mode` (`settings/site`, default `"what
 
 ### Seeds (run at startup)
 
-`main.py` lifespan calls `seeds/init_db.py` on every startup. Seeders are idempotent (they skip records that already exist). They populate permissions, roles, a superuser, branches, and a full product catalog. Existing roles only receive permissions created in this same startup (`seed_permissions` returns them), so a permission removed from a role through the API stays removed. The superuser is created only when no active user has the `admin` role; a generated password (no `SUPERUSER_PASSWORD`) is printed once to the log.
+`main.py` lifespan calls `seeds/init_db.py` on every startup. Seeders are idempotent (they skip records that already exist). They populate permissions, roles, a superuser, branches, and a full product catalog. Catalog data (products, insumos, sample articles) is seeded **only when the products table is empty**: a seeder that runs on every deploy must never update or recreate rows the admin can edit or delete (the insumos seeder used to switch «En el sitio» back on at every deploy). Existing roles only receive permissions created in this same startup (`seed_permissions` returns them), so a permission removed from a role through the API stays removed. The superuser is created only when no active user has the `admin` role; a generated password (no `SUPERUSER_PASSWORD`) is printed once to the log.
 
 ### Rate limiting
 

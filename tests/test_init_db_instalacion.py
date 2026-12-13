@@ -36,3 +36,20 @@ def test_admin_sin_contrasena_genera_una_al_azar(db_session, monkeypatch):
 
     admin = db_session.query(User).filter_by(email="admin@veterinaria.test").one()
     assert not pwd_context.verify("1278972", admin.password)
+
+
+def test_redeploy_no_prende_lo_que_se_apago(db_session, monkeypatch):
+    """Cada deploy corre init_db: lo que el admin apagó o borró se queda así."""
+    from pharmatrack.seeds.seed_products_insumos import seed_insumos
+
+    seed_insumos(db_session)  # catálogo ya poblado, como en producción
+    db_session.query(Product).update({Product.show_online: False})
+    db_session.commit()
+
+    monkeypatch.setattr(init_db_module, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(settings, "seed_catalog", True)
+    init_db_module.init_db()
+
+    db_session.expire_all()
+    assert db_session.query(Product).filter(Product.show_online.is_(True)).count() == 0
+    assert db_session.query(Article).count() == 0  # artículos borrados no regresan

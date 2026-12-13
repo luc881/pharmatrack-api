@@ -94,16 +94,15 @@ def init_db():
             print("\n🏥 Servicios farmacéuticos...")
             seed_servicios_medicos(db)
 
-        # Insumos a granel (venta libre): idempotente por SKU, corre siempre
-        # aunque el catálogo ya esté poblado
-        from pharmatrack.seeds.seed_products_insumos import seed_insumos
-        print("\n🪨 Insumos para terrario...")
-        seed_insumos(db)
+            # Insumos y artículos de ejemplo: solo en una BD nueva. Antes corrían en
+            # cada deploy y volvían a prender «En el sitio» (y a crear lo borrado).
+            from pharmatrack.seeds.seed_products_insumos import seed_insumos
+            print("\n🪨 Insumos para terrario...")
+            seed_insumos(db)
 
-        # Artículos de ejemplo (idempotentes por título)
-        from pharmatrack.seeds.seed_articles import seed_articles
-        print("\n📝 Artículos...")
-        seed_articles(db)
+            from pharmatrack.seeds.seed_articles import seed_articles
+            print("\n📝 Artículos...")
+            seed_articles(db)
 
         print("\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
         print("  ✅ Base de datos inicializada correctamente")
