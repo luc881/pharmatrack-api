@@ -562,6 +562,43 @@ def test_cannot_delete_account_with_order_in_progress(fake_google, auth_headers,
     assert client.delete("/api/v1/shop/me", headers=headers).status_code == 409
 
 
+def test_a_blocked_customer_cannot_delete_the_account_to_start_over(fake_google, auth_headers):
+    """Borrar la cuenta y volver a entrar con Google abría una cuenta nueva sin bloqueo."""
+    _group, _sub, _genus, sp, _morph = _make_taxonomy(auth_headers)
+    _create_animal(auth_headers, sp["id"], price=250.0)
+    headers = _sign_in()
+    client.post("/api/v1/shop/orders", headers=headers, json={
+        "items": [{"key": f"s{sp['id']}-u", "qty": 1}], "delivery_method": "pickup",
+        "contact_phone": "5512345678"})
+    customer_id = client.get("/api/v1/orders", headers=auth_headers).json()["data"][0]["customer_id"]
+    client.put(f"/api/v1/orders/customers/{customer_id}/block", headers=auth_headers, json={"blocked": True})
+
+    res = client.delete("/api/v1/shop/me", headers=headers)
+    assert res.status_code == 409, res.text
+    assert "WhatsApp" in res.json()["detail"]
+
+
+def test_deleting_the_account_keeps_the_network_cap_for_a_day(fake_google, auth_headers, monkeypatch):
+    """Borrar la cuenta tampoco reinicia el tope de pedidos por red de las últimas 24 h."""
+    from pharmatrack.api.routes import shop
+    from pharmatrack.config import settings
+    monkeypatch.setattr(settings, "shop_proxy_secret", "secreto-del-sitio")
+    monkeypatch.setattr(shop, "MAX_ORDERS_PER_DAY_PER_IP", 1)
+    _group, _sub, _genus, sp, _morph = _make_taxonomy(auth_headers)
+    _create_animal(auth_headers, sp["id"], price=250.0)
+    site = {"X-Client-IP": "203.0.113.9", "X-Proxy-Secret": "secreto-del-sitio"}
+    body = {"items": [{"key": f"s{sp['id']}-u", "qty": 1}], "delivery_method": "pickup",
+            "contact_phone": "5512345678"}
+
+    headers = _sign_in()
+    assert client.post("/api/v1/shop/orders", headers={**headers, **site}, json=body).status_code == 201
+    assert client.delete("/api/v1/shop/me", headers=headers).status_code == 204
+
+    again = _sign_in()
+    res = client.post("/api/v1/shop/orders", headers={**again, **site}, json=body)
+    assert res.status_code == 409 and "24 horas" in res.json()["detail"]
+
+
 def test_stale_pending_orders_expire(fake_google, auth_headers, db_session):
     from datetime import datetime, timedelta
     from pharmatrack.models.customers.orm import Order

@@ -144,6 +144,13 @@ def update_me(body: CustomerUpdate, db: db_dependency, token_data: customer_depe
 @limiter.limit("5/minute", key_func=customer_key)
 def delete_me(request: Request, db: db_dependency, token_data: customer_dependency):
     customer = _current_customer(db, token_data, lock=True)
+    # Borrar y volver a entrar con Google abre una cuenta nueva: un bloqueado
+    # la usaría para quitarse el bloqueo. Lo pide por WhatsApp.
+    if customer.blocked:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Para eliminar tu cuenta escríbenos por WhatsApp.",
+        )
     orders = db.query(Order).filter(Order.customer_id == customer.id).all()
     if any(order.status in ("paid", "confirmed") for order in orders):
         raise HTTPException(
@@ -153,11 +160,16 @@ def delete_me(request: Request, db: db_dependency, token_data: customer_dependen
         )
     # Los pedidos se conservan como registro de venta (folio, artículos, total),
     # ya sin nada que identifique a la persona
+    day_ago = _now() - timedelta(hours=24)
     for order in orders:
         if order.status == "pending":
             order.status = "cancelled"
         order.contact_name = order.contact_phone = order.address = order.notes = None
-        order.client_ip = None
+        # La IP de las últimas 24 h se queda (ya sin dueño): sostiene el tope
+        # por red, que si no se reiniciaba borrando la cuenta.
+        # ponytail: no se borra después; un cron si hiciera falta purgarla.
+        if order.created_at < day_ago:
+            order.client_ip = None
     for field in PERSONAL_FIELDS:
         setattr(customer, field, None)
     customer.email = f"cuenta-{customer.id}{DELETED_EMAIL_DOMAIN}"
