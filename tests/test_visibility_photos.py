@@ -1,7 +1,5 @@
 """Qué se ve en el sitio y de dónde salen las fotos.
 
-- La nominal (la especie) y cada variedad se muestran u ocultan por separado:
-  ocultar la nominal no esconde Glacier.
 - Un ejemplar puede quedarse fuera del sitio (solo venta rápida o mostrador).
 - Las fotos de especie y variedad son la fuente de verdad: un ejemplar sin
   foto propia usa la de su variedad y, si no, la de su especie.
@@ -13,47 +11,11 @@ from .test_animals import (_make_taxonomy, _create_animal, animals_put, morphs_p
                            species_put)
 
 PUBLIC = "/api/v1/public/animals"
-PUBLIC_SPECIES = "/api/v1/public/species"
 QUICK = "/api/v1/products/quick-sale"
 
 
 def _ids(url=PUBLIC):
     return {a["id"] for a in client.get(url).json()["data"]}
-
-
-# =========================================================
-# Nominal y variedades, independientes
-# =========================================================
-def test_hiding_the_nominal_card_keeps_marked_animals(auth_headers):
-    *_, sp, glacier = _make_taxonomy(auth_headers, morph_name="Glacier")
-    nominal = _create_animal(auth_headers, sp["id"])
-    variety = _create_animal(auth_headers, sp["id"], morph_ids=[glacier["id"]])
-
-    species_put(f"/{sp['id']}", json={"show_public": False}, headers=auth_headers)
-
-    # los ejemplares marcados siguen: el switch de la especie es solo su tarjeta
-    assert _ids() == {nominal["id"], variety["id"]}
-    assert client.get(f"{PUBLIC}/{nominal['id']}").status_code == status.HTTP_200_OK
-
-    # la especie sigue en el catálogo (su variedad la necesita), marcada sin nominal
-    species = client.get(PUBLIC_SPECIES).json()
-    assert [(s["id"], s["nominal_public"]) for s in species] == [(sp["id"], False)]
-    assert [m["name"] for m in species[0]["morphs"]] == ["Glacier"]
-
-
-def test_species_with_nothing_visible_leaves_the_catalog(auth_headers):
-    *_, sp, glacier = _make_taxonomy(auth_headers, morph_name="Glacier")
-    species_put(f"/{sp['id']}", json={"show_public": False}, headers=auth_headers)
-    client.put(f"/api/v1/morphs/{glacier['id']}", json={"show_public": False}, headers=auth_headers)
-    assert client.get(PUBLIC_SPECIES).json() == []
-
-
-def test_hiding_a_variety_card_keeps_marked_animals(auth_headers):
-    *_, sp, glacier = _make_taxonomy(auth_headers, morph_name="Glacier")
-    nominal = _create_animal(auth_headers, sp["id"])
-    variety = _create_animal(auth_headers, sp["id"], morph_ids=[glacier["id"]])
-    client.put(f"/api/v1/morphs/{glacier['id']}", json={"show_public": False}, headers=auth_headers)
-    assert _ids() == {nominal["id"], variety["id"]}
 
 
 # =========================================================

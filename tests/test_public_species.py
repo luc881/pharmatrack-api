@@ -1,5 +1,6 @@
-"""El catalogo por taxon: las especies visibles se exponen tengan o no
-ejemplares, para que el sitio pueda mostrarlas como agotadas."""
+"""Las especies del sitio (con sus variedades): las usa la ficha de cuidados.
+Solo las esconde un grupo oculto; las tarjetas del catálogo salen de los
+ejemplares, no de aquí."""
 from fastapi import status
 
 from .utils import client, route_client_factory
@@ -14,30 +15,24 @@ def _names(res):
     return {s["name"] for s in res.json()}
 
 
-def test_una_especie_sin_ejemplares_aparece(auth_headers):
-    """El motivo de existir del endpoint: el listado de animales no puede
-    mostrarla porque no hay ningun ejemplar del que derivarla."""
+def test_trae_cada_especie_con_todas_sus_variedades(auth_headers):
     _, _, _, sp, morph = _make_taxonomy(auth_headers)
 
     res = client.get("/api/v1/public/species")
     assert res.status_code == status.HTTP_200_OK
-    assert sp["name"] in _names(res)
-
     fila = next(s for s in res.json() if s["name"] == sp["name"])
     assert [m["name"] for m in fila["morphs"]] == [morph["name"]]
 
 
-def test_respeta_las_reglas_de_taxonomia(auth_headers):
+def test_el_switch_viejo_de_especie_y_variedad_ya_no_esconde_nada(auth_headers):
+    """Era «anunciar aunque se agote»: se quitó, la tienda la deciden los ejemplares."""
     _, _, _, sp, morph = _make_taxonomy(auth_headers)
-
-    # morph oculto: desaparece el morph, no la especie
     morphs_put(f"/{morph['id']}", json={"show_public": False}, headers=auth_headers)
-    fila = next(s for s in client.get("/api/v1/public/species").json() if s["name"] == sp["name"])
-    assert fila["morphs"] == []
-
-    # especie oculta: desaparece la especie
     species_put(f"/{sp['id']}", json={"show_public": False}, headers=auth_headers)
-    assert sp["name"] not in _names(client.get("/api/v1/public/species"))
+
+    fila = next(s for s in client.get("/api/v1/public/species").json() if s["name"] == sp["name"])
+    assert [m["name"] for m in fila["morphs"]] == [morph["name"]]
+    assert "nominal_public" not in fila
 
 
 def test_un_grupo_raiz_oculto_esconde_sus_especies(auth_headers):
