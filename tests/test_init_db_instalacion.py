@@ -53,3 +53,14 @@ def test_redeploy_no_prende_lo_que_se_apago(db_session, monkeypatch):
     db_session.expire_all()
     assert db_session.query(Product).filter(Product.show_online.is_(True)).count() == 0
     assert db_session.query(Article).count() == 0  # artículos borrados no regresan
+
+
+def test_redeploy_no_recrea_grupos_de_animales(db_session, monkeypatch):
+    """Los grupos se manejan en el dashboard: un deploy no crea los del seed
+    (recreaba los borrados o movidos, y con 2 workers los duplicaba)."""
+    monkeypatch.setattr(init_db_module, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(settings, "seed_catalog", True)
+    monkeypatch.setattr(settings, "superuser_password", "clave-de-prueba")
+    init_db_module.init_db()
+
+    assert db_session.query(AnimalGroup).count() == 0
