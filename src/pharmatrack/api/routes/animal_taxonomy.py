@@ -35,9 +35,8 @@ def _build_group_tree(groups: list[AnimalGroup], parent_id: Optional[int] = None
     """Arbol de grupos.
 
     Los campos se copian desde el ORM en vez de listarlos a mano: al armar el
-    dict campo por campo, show_public y feature_home se quedaban fuera y
-    Pydantic los rellenaba con su default — el dashboard veia todo como no
-    destacado aunque en la BD estuviera marcado.
+    dict campo por campo, show_public se quedaba fuera y Pydantic lo
+    rellenaba con su default.
     """
     return [
         {

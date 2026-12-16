@@ -36,20 +36,20 @@ def test_hidden_root_group_disappears_from_public(auth_headers, db_session):
     assert any(a["species"]["id"] == sp["id"] for a in admin)
 
 
-def test_feature_home_flag_roundtrip(auth_headers):
+def test_group_flags_menu_y_destacado_ya_no_existen(auth_headers):
+    """«Visible» decide todo: si se ve, se vende y sale en el menu del sitio.
+    «En el menu» y «Destacado» se quitaron (2026-12)."""
     group, _sub, _genus, _sp, _morph = _make_taxonomy(auth_headers)
-    # por defecto no destacado
-    assert group["feature_home"] is False
+    assert "feature_home" not in group and "show_in_nav" not in group
 
-    res = client.put(f"/api/v1/animal-groups/{group['id']}",
-                     json={"feature_home": True}, headers=auth_headers)
-    assert res.status_code == 200, res.text
-    assert res.json()["feature_home"] is True
+    for flag in ("feature_home", "show_in_nav"):
+        res = client.put(f"/api/v1/animal-groups/{group['id']}",
+                         json={flag: True}, headers=auth_headers)
+        assert res.status_code == 422, res.text
 
-    # se refleja en el listado público de grupos
-    groups = client.get("/api/v1/public/animals/groups").json()
-    hit = next(g for g in groups if g["id"] == group["id"])
-    assert hit["feature_home"] is True
+    hit = next(g for g in client.get("/api/v1/public/animals/groups").json()
+               if g["id"] == group["id"])
+    assert "feature_home" not in hit and "show_in_nav" not in hit
 
 
 def test_site_settings_roundtrip(auth_headers):
@@ -66,44 +66,13 @@ def test_site_settings_roundtrip(auth_headers):
 
 
 def test_group_tree_keeps_flags(auth_headers):
-    """El arbol debe traer show_public y feature_home: se armaba campo por
-    campo y esos dos se quedaban fuera, asi que el dashboard los veia con su
-    valor por defecto aunque en la BD estuvieran marcados."""
-    group, sub, _genus, _sp, _morph = _make_taxonomy(auth_headers)
+    """El arbol debe traer show_public: se armaba campo por campo y se quedaba
+    fuera, asi que el dashboard lo veia con su valor por defecto."""
+    group, _sub, _genus, _sp, _morph = _make_taxonomy(auth_headers)
     client.put(f"/api/v1/animal-groups/{group['id']}", headers=auth_headers,
                json={"show_public": False})
-    client.put(f"/api/v1/animal-groups/{sub['id']}", headers=auth_headers,
-               json={"feature_home": True})
 
     tree = client.get("/api/v1/animal-groups/tree", headers=auth_headers).json()
     root = next(g for g in tree if g["id"] == group["id"])
     assert root["show_public"] is False
-    child = next(c for c in root["children"] if c["id"] == sub["id"])
-    assert child["feature_home"] is True
-
-
-def test_show_in_nav_is_independent_from_show_public(auth_headers):
-    """Quitar un grupo del menu no lo saca del sitio: sus animales se siguen
-    vendiendo y puede destacarse en la home."""
-    group, _sub, _genus, sp, _morph = _make_taxonomy(auth_headers)
-    _create_animal(auth_headers, sp["id"])
-
-    res = client.put(f"/api/v1/animal-groups/{group['id']}", headers=auth_headers,
-                     json={"show_in_nav": False})
-    assert res.status_code == 200, res.text
-    assert res.json()["show_in_nav"] is False
-    assert res.json()["show_public"] is True
-
-    # sigue en la API publica (el menu lo filtra el sitio, no el backend)
-    groups = client.get("/api/v1/public/animals/groups").json()
-    hit = next(g for g in groups if g["id"] == group["id"])
-    assert hit["show_in_nav"] is False
-
-    # y sus animales se siguen publicando
-    animals = client.get("/api/v1/public/animals",
-                         params={"species_id": sp["id"]}).json()["data"]
-    assert len(animals) == 1
-
-    # el arbol tambien lo refleja
-    tree = client.get("/api/v1/animal-groups/tree", headers=auth_headers).json()
-    assert next(g for g in tree if g["id"] == group["id"])["show_in_nav"] is False
+    assert "show_in_nav" not in root and "feature_home" not in root
