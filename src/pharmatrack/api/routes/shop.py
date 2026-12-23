@@ -57,7 +57,7 @@ from ...utils.permissions import CAN_READ_ORDERS, CAN_UPDATE_ORDERS
 from ...utils.rate_limit import limiter, customer_key, shop_client_ip, trusted_shop_ip
 from ...utils.security import create_customer_token, customer_dependency, DELETED_EMAIL_DOMAIN
 from .animal_taxonomy import hidden_group_ids
-from .settings import get_site_settings, get_email_ticket_template, orders_paused
+from .settings import get_site_settings, get_email_ticket_template
 
 logger = get_logger(__name__)
 
@@ -553,7 +553,7 @@ def create_order(request: Request, body: OrderCreate, db: db_dependency,
     _reject_order_flood(db, customer.id, body.items, ip)
 
     site = get_site_settings(db)
-    if orders_paused(site):
+    if site["orders_paused"]:  # get_site_settings ya la apaga al llegar la fecha
         until = site["orders_resume_on"]
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

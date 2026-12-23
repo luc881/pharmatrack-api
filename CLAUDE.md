@@ -110,7 +110,7 @@ Site visibility: an animal for sale appears in the shop (`/public/animals`, its 
 
 Shop closing mode: site setting `checkout_mode` (`settings/site`, default `"whatsapp"`). With `whatsapp`, `POST /shop/orders/{id}/checkout` returns 409, `/shop/cart/validate` returns `max_qty: null`, and the public animal `stock` is null (the site only shows available / sold out). With `online`, Mercado Pago opens for pickup orders and exact stock is published. `shipping_enabled` (same settings) turns shipping off in the API and across the site.
 
-Orders pause (holidays): `orders_paused` + `orders_resume_on` (`AAAA-MM-DD`, `""` = no end date) + `orders_pause_message` in the same settings. While paused (`orders_paused()` in `routes/settings.py`), `POST /shop/orders` returns 409 with the message and return date; on `orders_resume_on` (Mexico day) orders reopen by themselves even if the switch stays on. Existing orders are left as they are (checkout of a pending order still works).
+Orders pause (holidays): `orders_paused` + `orders_resume_on` (`AAAA-MM-DD`, `""` = no end date) + `orders_pause_message` in the same settings. While paused, `POST /shop/orders` returns 409 with the message and return date. On `orders_resume_on` (Mexico day) `get_site_settings` reads the pause as off (the dashboard switch shows off; the row is fixed on the next PUT, never written on read), and a PUT that turns it on with a date that is today or past returns 422. Existing orders are left as they are (checkout of a pending order still works).
 
 ### Seeds (run at startup)
 

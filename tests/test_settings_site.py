@@ -203,3 +203,32 @@ def test_pausa_rechaza_fechas_y_mensajes_invalidos(auth_headers):
     for bad in ({"orders_resume_on": "2027-13-45"}, {"orders_resume_on": "11/01/2027"},
                 {"orders_pause_message": "x" * 121}):
         assert client.put("/api/v1/settings/site", headers=auth_headers, json=bad).status_code == 422
+
+
+def test_al_llegar_la_fecha_la_pausa_se_apaga_sola(auth_headers, monkeypatch):
+    from datetime import timedelta
+    from pharmatrack.api.routes import settings as site_settings
+    back = site_settings.mx_today() + timedelta(days=5)
+    client.put("/api/v1/settings/site", headers=auth_headers,
+               json={"orders_paused": True, "orders_resume_on": back.isoformat()})
+    assert client.get("/api/v1/settings/site").json()["orders_paused"] is True
+
+    monkeypatch.setattr(site_settings, "mx_today", lambda: back)
+    assert client.get("/api/v1/settings/site").json()["orders_paused"] is False
+    # guardar otra cosa no la revive
+    res = client.put("/api/v1/settings/site", headers=auth_headers, json={"orders_pause_message": "Otra"})
+    assert res.json()["orders_paused"] is False
+    res = client.put("/api/v1/settings/site", headers=auth_headers, json={"orders_resume_on": ""})
+    assert res.json()["orders_paused"] is False
+
+
+def test_no_se_prende_la_pausa_con_una_fecha_que_ya_paso(auth_headers):
+    from datetime import timedelta
+    from pharmatrack.api.routes import settings as site_settings
+    today = site_settings.mx_today()
+    for day in (today - timedelta(days=1), today):
+        res = client.put("/api/v1/settings/site", headers=auth_headers,
+                         json={"orders_paused": True, "orders_resume_on": day.isoformat()})
+        assert res.status_code == 422, res.text
+        assert "fecha" in res.json()["detail"].lower()
+    assert client.get("/api/v1/settings/site").json()["orders_paused"] is False

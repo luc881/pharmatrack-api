@@ -216,8 +216,8 @@ SITE_DEFAULTS = {
     "promo_codes_enabled": False,
     # Pausa de pedidos (vacaciones, fiestas): el sitio se ve pero no recibe
     # pedidos (create_order en routes/shop.py). orders_resume_on AAAA-MM-DD:
-    # ese día, hora de México, vuelven solos; "" = hasta apagarla. Los
-    # pedidos que ya estaban se quedan como están.
+    # ese día, hora de México, se apaga sola (get_site_settings); "" = hasta
+    # apagarla. Los pedidos que ya estaban se quedan como están.
     "orders_paused": False,
     "orders_resume_on": "",
     "orders_pause_message": "",
@@ -232,7 +232,13 @@ def get_site_settings(db) -> dict:
     # media se mezcla aparte: un slot guardado no debe esconder los defaults
     # de los otros ocho.
     media = {**SITE_MEDIA_DEFAULTS, **stored.get("media", {})}
-    return {**SITE_DEFAULTS, **stored, "media": media}
+    site = {**SITE_DEFAULTS, **stored, "media": media}
+    # Llegó la fecha de regreso: la pausa se lee apagada (el dashboard ve el
+    # interruptor apagado). La fila se corrige en el siguiente PUT; escribir
+    # aquí haría commit a media transacción de quien la lee.
+    if site["orders_paused"] and site["orders_resume_on"] and mx_today().isoformat() >= site["orders_resume_on"]:
+        site["orders_paused"] = False
+    return site
 
 
 class SiteMedia(BaseModel):
@@ -271,13 +277,6 @@ class SiteSettings(BaseModel):
         return v
 
 
-def orders_paused(site: dict) -> bool:
-    if not site.get("orders_paused"):
-        return False
-    until = site.get("orders_resume_on")
-    return not until or mx_today().isoformat() < until
-
-
 # Lectura publica (sin auth): el sitio la consulta para armar la home
 @router.get("/site", summary="Ajustes publicos del sitio")
 def read_site_settings(db: db_dependency):
@@ -293,6 +292,8 @@ def update_site_settings(body: SiteSettings, db: db_dependency):
         db.add(row)
 
     stored = json.loads(row.value)
+    # pausa vencida: se guarda apagada para que un PUT de otro campo no la reviva
+    stored["orders_paused"] = get_site_settings(db)["orders_paused"]
     # exclude_unset=True filtra campos ausentes, pero no un null explícito.
     # Si el cliente manda {"shipping_enabled": null}, Pydantic lo persiste.
     # Filtramos también los None: "null" significa "no cambiar", no "escribir null".
@@ -307,6 +308,11 @@ def update_site_settings(body: SiteSettings, db: db_dependency):
 
     if "ticker" in patch:
         patch["ticker"] = [t.strip() for t in patch["ticker"] if t.strip()]
+
+    merged = {**SITE_DEFAULTS, **stored, **patch}
+    if merged["orders_paused"] and merged["orders_resume_on"] and merged["orders_resume_on"] <= mx_today().isoformat():
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail="La fecha de regreso ya pasó: elige una fecha a partir de mañana.")
 
     row.value = json.dumps({**stored, **patch})
     db.commit()
