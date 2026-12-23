@@ -184,3 +184,22 @@ def test_codigos_de_promocion_apagados_hasta_prenderlos(auth_headers):
     assert client.get("/api/v1/settings/site").json()["promo_codes_enabled"] is False
     res = client.put("/api/v1/settings/site", json={"promo_codes_enabled": True}, headers=auth_headers)
     assert res.json()["promo_codes_enabled"] is True
+
+
+def test_pausa_de_pedidos_apagada_hasta_prenderla_y_fecha_vacia_la_deja_sin_fin(auth_headers):
+    body = client.get("/api/v1/settings/site").json()
+    assert body["orders_paused"] is False
+    res = client.put("/api/v1/settings/site", headers=auth_headers, json={
+        "orders_paused": True, "orders_resume_on": "2027-01-11",
+        "orders_pause_message": "Estamos de vacaciones de fin de año"})
+    assert res.status_code == 200, res.text
+    assert res.json()["orders_resume_on"] == "2027-01-11"
+    res = client.put("/api/v1/settings/site", headers=auth_headers, json={"orders_resume_on": ""})
+    assert res.json()["orders_resume_on"] == ""
+    assert res.json()["orders_paused"] is True
+
+
+def test_pausa_rechaza_fechas_y_mensajes_invalidos(auth_headers):
+    for bad in ({"orders_resume_on": "2027-13-45"}, {"orders_resume_on": "11/01/2027"},
+                {"orders_pause_message": "x" * 121}):
+        assert client.put("/api/v1/settings/site", headers=auth_headers, json=bad).status_code == 422

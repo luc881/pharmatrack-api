@@ -361,6 +361,38 @@ def test_shipping_can_be_turned_off(fake_google, auth_headers):
     assert res.status_code == 201, res.text
 
 
+def test_paused_orders_are_rejected_until_the_resume_day(fake_google, auth_headers):
+    from datetime import timedelta
+    from pharmatrack.utils.mx_day import mx_today
+    _group, _sub, _genus, sp, _morph = _make_taxonomy(auth_headers)
+    _create_animal(auth_headers, sp["id"], price=250.0)
+    headers = _sign_in()
+    order = {"items": [{"key": f"s{sp['id']}-u", "qty": 1}], "delivery_method": "pickup",
+             "contact_phone": "5512345678"}
+    pause = lambda **kw: client.put("/api/v1/settings/site", headers=auth_headers, json=kw)
+
+    # con fecha futura: rechazado y dice cuándo vuelve
+    pause(orders_paused=True, orders_resume_on=(mx_today() + timedelta(days=3)).isoformat(),
+          orders_pause_message="Estamos de vacaciones")
+    res = client.post("/api/v1/shop/orders", headers=headers, json=order)
+    assert res.status_code == 409, res.text
+    assert "Estamos de vacaciones" in res.json()["detail"]
+    assert "Volvemos" in res.json()["detail"]
+
+    # sin fecha: rechazado hasta apagarla
+    pause(orders_resume_on="")
+    assert client.post("/api/v1/shop/orders", headers=headers, json=order).status_code == 409
+
+    # llegó el día de regreso (hora de México): vuelve solo, aunque siga prendida
+    pause(orders_resume_on=mx_today().isoformat())
+    assert client.post("/api/v1/shop/orders", headers=headers, json=order).status_code == 201
+
+    # apagada: pasa
+    pause(orders_paused=False, orders_resume_on="")
+    order["items"][0]["qty"] = 2  # otro pedido: uno idéntico lo frena _reject_order_flood
+    assert client.post("/api/v1/shop/orders", headers=headers, json=order).status_code == 201
+
+
 # =========================================================
 # Stock: barrera dura solo al pagar (checkout) + validación del carrito
 # =========================================================

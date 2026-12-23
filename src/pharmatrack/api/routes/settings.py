@@ -1,9 +1,10 @@
 import json
+from datetime import date
 
 from fastapi import APIRouter, HTTPException
 from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from starlette import status
 
 from ...db.session import db_dependency
@@ -12,6 +13,7 @@ from ...config import settings
 from ...utils.email import send_test_email, send_sample_order_emails
 from ...utils.permissions import CAN_READ_SALES, CAN_UPDATE_SALES, CAN_UPDATE_SETTINGS
 from ...utils.security import user_dependency
+from ...utils.mx_day import mx_today
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -212,6 +214,13 @@ SITE_DEFAULTS = {
     # Campo «Código de promoción» en el carrito. Apagado: no hay códigos y un
     # campo que nunca funciona manda a la gente a buscar uno que no existe
     "promo_codes_enabled": False,
+    # Pausa de pedidos (vacaciones, fiestas): el sitio se ve pero no recibe
+    # pedidos (create_order en routes/shop.py). orders_resume_on AAAA-MM-DD:
+    # ese día, hora de México, vuelven solos; "" = hasta apagarla. Los
+    # pedidos que ya estaban se quedan como están.
+    "orders_paused": False,
+    "orders_resume_on": "",
+    "orders_pause_message": "",
     "media": SITE_MEDIA_DEFAULTS,
     "ticker": SITE_TICKER_DEFAULTS,
 }
@@ -246,9 +255,27 @@ class SiteSettings(BaseModel):
     shipping_enabled: Optional[bool] = None
     checkout_mode: Optional[Literal["whatsapp", "online"]] = None
     promo_codes_enabled: Optional[bool] = None
+    orders_paused: Optional[bool] = None
+    orders_resume_on: Optional[str] = None  # "" quita la fecha
+    orders_pause_message: Optional[str] = Field(None, max_length=120)
     media: Optional[SiteMedia] = None
     # hasta 8 frases de 80 caracteres; las vacias se descartan al guardar
     ticker: Optional[list[Annotated[str, Field(max_length=80)]]] = Field(None, max_length=8)
+
+    @field_validator("orders_resume_on")
+    @classmethod
+    def _fecha(cls, v):
+        # AAAA-MM-DD real o 422 ("" quita la fecha)
+        if v and (len(v) != 10 or not date.fromisoformat(v)):
+            raise ValueError("Fecha AAAA-MM-DD")
+        return v
+
+
+def orders_paused(site: dict) -> bool:
+    if not site.get("orders_paused"):
+        return False
+    until = site.get("orders_resume_on")
+    return not until or mx_today().isoformat() < until
 
 
 # Lectura publica (sin auth): el sitio la consulta para armar la home

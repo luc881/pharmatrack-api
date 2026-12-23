@@ -57,7 +57,7 @@ from ...utils.permissions import CAN_READ_ORDERS, CAN_UPDATE_ORDERS
 from ...utils.rate_limit import limiter, customer_key, shop_client_ip, trusted_shop_ip
 from ...utils.security import create_customer_token, customer_dependency, DELETED_EMAIL_DOMAIN
 from .animal_taxonomy import hidden_group_ids
-from .settings import get_site_settings, get_email_ticket_template
+from .settings import get_site_settings, get_email_ticket_template, orders_paused
 
 logger = get_logger(__name__)
 
@@ -525,6 +525,15 @@ def _reject_order_flood(db, customer_id: int, items, ip: Optional[str] = None) -
         )
 
 
+_MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+          "septiembre", "octubre", "noviembre", "diciembre")
+
+
+def _fecha_larga(iso: str) -> str:
+    _y, m, d = map(int, iso.split("-"))
+    return f"{d} de {_MESES[m - 1]}"
+
+
 @router.post("/orders", response_model=OrderResponse, status_code=status.HTTP_201_CREATED,
              summary="Public: hacer un pedido")
 @limiter.limit("5/minute", key_func=customer_key)
@@ -543,7 +552,17 @@ def create_order(request: Request, body: OrderCreate, db: db_dependency,
     ip = trusted_shop_ip(request)
     _reject_order_flood(db, customer.id, body.items, ip)
 
-    if body.delivery_method == "shipping" and not get_site_settings(db)["shipping_enabled"]:
+    site = get_site_settings(db)
+    if orders_paused(site):
+        until = site["orders_resume_on"]
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{site['orders_pause_message'] or 'Pedidos en pausa'}. "
+                   + (f"Volvemos a recibir pedidos el {_fecha_larga(until)}." if until
+                      else "Por ahora no recibimos pedidos."),
+        )
+
+    if body.delivery_method == "shipping" and not site["shipping_enabled"]:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Por ahora solo entregamos en persona en CDMX.",
